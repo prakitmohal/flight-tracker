@@ -25,7 +25,12 @@ It's tricky using AliExpress, you have to double and triple check the chips on t
 
 I know that Pimoroni and Adafruit sell similar components, but everything was out of stock when I ordered, hence me going this route. They're more expensive but you don't have to play the "will this combo work" guessing game nor wait for overseas shipping.
 
-## Other Software
+## Other Components
 
-I wasn't about to download every airlines logo manually, and to be honest could have gotten away with using logos from the airlines going overhead in my area (which are basically the US/Canadian carriers and the major Europeans), but this was a more hands off way to do it (and was partial inspiration for this project)
-https://learn.adafruit.com/matrixportal-s3-flight-proximity-tracker
+You can mass download airline logos using the instructions here (also an inspiration for this): https://learn.adafruit.com/matrixportal-s3-flight-proximity-tracker . I decided to create it manually
+
+# FAQs
+
+## How much of this is vibe coded?
+
+A decent amount of it. I actually had the original JSON to flight info code hand written a few years ago but got stuck finding an API that would pull the flight data. The free API's are not perfect (I'd say 90% accurate) but are better than what existed a few years ago. That being said, I'm not having an AI just go write code without my involvement, I'm pretty heavy handed in what it's doing and I want to make sure I understand what's being generated.
