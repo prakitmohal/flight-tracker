@@ -1,6 +1,6 @@
 # What is this?
 
-I wanted to create a board that would show me flights overhead and show me information about the flights. I live on a flight path and I hear planes overhead constantly, and I wanted to see a visual alert of the airline, airplane, origin, destination, and aircraft type.
+I wanted to create a board that would show me flights overhead and show me information about the flights. I live on a flight path and I hear planes overhead constantly, and I wanted to see a visual alert of the airline, aircraft, origin, and destination.
 
 My original plan was to do this the old school way, with a split-flap display, but I saw the price of a Vestaboard and thought: let me do a proof of concept first with an LED Matrix, which is MUCH cheaper and helps me see how well this code works.
 
