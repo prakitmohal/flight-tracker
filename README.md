@@ -18,7 +18,7 @@ ADSB is the protocal which all commercial flights use to broadcast their locatio
 
 Board: https://www.waveshare.com/esp32-s3-rgb-matrix.htm
 This has the benefit of coming with a speaker as well, which means I can play an airport chime when a plane arrives 
-https://www.youtube.com/watch?v=HaiT5OJEGlo (you can google airport chimes and pick your favorite one to play)
+https://www.youtube.com/watch?v=HaiT5OJEGlo (you can google airport chimes and pick your favorite one to play, just get it in mp3 format)
 
 128x64 RGB LED Matrix: https://www.aliexpress.us/item/3256806484698558.html
 It's tricky using AliExpress, you have to double and triple check the chips on the matrix itself to make sure it's compatible, fortunately at the time this one was working.
