@@ -27,7 +27,7 @@ I know that Pimoroni and Adafruit sell similar components, but everything was ou
 
 ## Other Components
 
-You can mass download airline logos using the instructions here (also an inspiration for this): https://learn.adafruit.com/matrixportal-s3-flight-proximity-tracker . I decided to create it manually
+You can mass download airline logos using the instructions here (also an inspiration for this): https://learn.adafruit.com/matrixportal-s3-flight-proximity-tracker . I decided to download logos manually since for my use case there's only a handful of airlines flying above my house, rather than trying to program a logo for every single carrier that's ever existed ever, and just keep loading the folder with logos as ones are missing.
 
 # FAQs
 
