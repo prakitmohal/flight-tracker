@@ -6,7 +6,7 @@ My original plan was to do this the old school way, with a split-flap display, b
 
 I know there are quite a few projects where people have built something similar, and some kits where everything is built including the software (which is far slicker than this), but there's something about being able to customize this the way I want it to look.
 
-## What did you end up buying
+## What did you end up buying/downloading
 
 There are two parts to this, the ADSB Feeder (which knows what's overhead) and the RGB Matrix. My RGB Matrix is nowhere near my Raspberry Pi so I bought a separate board, but if your feeder is near your matrix you can hook it up using a HUB75 Bonnet.
 
@@ -23,7 +23,11 @@ https://www.youtube.com/watch?v=HaiT5OJEGlo (you can google airport chimes and p
 128x64 RGB LED Matrix: https://www.aliexpress.us/item/3256806484698558.html
 It's tricky using AliExpress, you have to double and triple check the chips on the matrix itself to make sure it's compatible, fortunately at the time this one was working.
 
+Power Supply: You need a Raspberry Pi 5 compatible power supply (5.1V / 5A, often labeled as 27W).
+
 I know that Pimoroni and Adafruit sell similar components, but everything was out of stock when I ordered, hence me going this route. They're more expensive but you don't have to play the "will this combo work" guessing game nor wait for overseas shipping.
+
+To program the board you'll need the Arduino IDE. Note you'll have to download a bunch of libraries initially to get this to work
 
 ## Other Components
 
