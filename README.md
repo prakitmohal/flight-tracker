@@ -12,7 +12,7 @@ There are two parts to this, the ADSB Feeder (which knows what's overhead) and t
 
 ### ADSB Feeder
 
-I'm a huge fan of https://adsb.im/ , because it has everything set up to feed Flightradar24 and FlightAware, amongst other services. I like those because feeding it gives you access to more of their data (flight history, so you can see how delayed your flights are). You'll need a supported Raspberry Pi or equivalent along with the ADSB dongle and antenna, this gives some decent info on what to look for: https://www.flightaware.com/adsb/piaware/build/
+ADSB is the protocal which all commercial flights use to broadcast their location, which is how I know there's a plane overhead (it's happening locally; no need for me to call an external API to get that info) I'm a huge fan of https://adsb.im/ , because it has everything set up to feed Flightradar24 and FlightAware, amongst other services. I like those because feeding it gives you access to more of their data (flight history, so you can see how delayed your flights are). You'll need a supported Raspberry Pi or equivalent along with the ADSB dongle and antenna, this gives some decent info on what to look for: https://www.flightaware.com/adsb/piaware/build/
 
 ### RGB Matrix
 
@@ -21,7 +21,7 @@ This has the benefit of coming with a speaker as well, which means I can play an
 https://www.youtube.com/watch?v=HaiT5OJEGlo (you can google airport chimes and pick your favorite one to play)
 
 128x64 RGB LED Matrix: https://www.aliexpress.us/item/3256806484698558.html
-It's tricky using AliExpress, you have to double and triple check the chips on the matrix itself to make sure it's compatible, fortunately at the time this one was working
+It's tricky using AliExpress, you have to double and triple check the chips on the matrix itself to make sure it's compatible, fortunately at the time this one was working.
 
 I know that Pimoroni and Adafruit sell this as well, or at least similar components, but everything was out of stock when I ordered, hence me going this route. They're more expensive but you don't have to play the "will this combo work" guessing game.
 
