@@ -27,5 +27,5 @@ I know that Pimoroni and Adafruit sell this as well, or at least similar compone
 
 ## Other Software
 
-I wasn't about to download every airlines logos, and to be honest could have gotten away with using logos from the airlines going overhead in my area (which are basically the US/Canadian carriers and the major Europeans), but this was a MUCH faster way to do this
+I wasn't about to download every airlines logos, and to be honest could have gotten away with using logos from the airlines going overhead in my area (which are basically the US/Canadian carriers and the major Europeans), but this was a more hands off way to do it (and was partial inspiration for this project)
 https://learn.adafruit.com/matrixportal-s3-flight-proximity-tracker
