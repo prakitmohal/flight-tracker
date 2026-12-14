@@ -23,7 +23,7 @@ https://www.youtube.com/watch?v=HaiT5OJEGlo (you can google airport chimes and p
 128x64 RGB LED Matrix: https://www.aliexpress.us/item/3256806484698558.html
 It's tricky using AliExpress, you have to double and triple check the chips on the matrix itself to make sure it's compatible, fortunately at the time this one was working.
 
-Power Supply: You need a Raspberry Pi 5 compatible power supply (5.1V / 5A, often labeled as 27W).
+Power Supply: You need a Raspberry Pi 5 compatible power supply (5.1V / 5A, often labeled as 27W). The power coming out of the Waveshare is plenty to power the entire matrix if it's all lit up.
 
 I know that Pimoroni and Adafruit sell similar components, but everything was out of stock when I ordered, hence me going this route. They're more expensive but you don't have to play the "will this combo work" guessing game nor wait for overseas shipping.
 
