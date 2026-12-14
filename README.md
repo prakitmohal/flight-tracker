@@ -1,8 +1,31 @@
-I wanted to create a board that would show me flights overhead and show me information about the flights.
+# What is this?
 
-The way I ended up doing this was
+I wanted to create a board that would show me flights overhead and show me information about the flights. I live on a flight path and I hear planes overhead constantly, and I want to see a visual alert of the airline, airplane, origin, destination, and aircraft type.
 
+I wanted to do this the old school way, with a split-flap display, but I saw the price of a Vestaboard and thought: let me do a proof of concept first with an LED Matrix, which is MUCH cheaper and helps me see how well this code works.
 
+I know there are quite a few projects where people have built something similar, and some kits where everything is built including the software (which is far slicker than this), but there's something about being able to customize this the way I want it to look.
 
+## What did you end up buying
 
+There are two parts to this, the ADSB Feeder (which knows what's overhead) and the RGB Matrix. My RGB Matrix is nowhere near my Raspberry Pi so I bought a separate board, but if your feeder is near your matrix you can hook it up using a HUB75 Bonnet.
+
+### ADSB Feeder
+
+I'm a huge fan of https://adsb.im/ , because it has everything set up to feed Flightradar24 and FlightAware, amongst other services. I like those because feeding it gives you access to more of their data (flight history, so you can see how delayed your flights are). You'll need a supported Raspberry Pi or equivalent along with the ADSB dongle and antenna, this gives some decent info on what to look for: https://www.flightaware.com/adsb/piaware/build/
+
+### RGB Matrix
+
+Board: https://www.waveshare.com/esp32-s3-rgb-matrix.htm
+This has the benefit of coming with a speaker as well, which means I can play an airport chime when a plane arrives 
+https://www.youtube.com/watch?v=HaiT5OJEGlo (you can google airport chimes and pick your favorite one to play)
+
+128x64 RGB LED Matrix: https://www.aliexpress.us/item/3256806484698558.html
+It's tricky using AliExpress, you have to double and triple check the chips on the matrix itself to make sure it's compatible
+
+I know that Pimoroni and Adafruit sell this as well, or at least similar components, but everything was out of stock when I ordered, hence me going this route. They're more expensive but you don't have to play the "will this combo work" guessing game.
+
+## Other Software
+
+I wasn't about to download every airlines logos, and to be honest could have gotten away with using logos from the airlines going overhead in my area (which are basically the US/Canadian carriers and the major Europeans), but this was a MUCH faster way to do this
 https://learn.adafruit.com/matrixportal-s3-flight-proximity-tracker
