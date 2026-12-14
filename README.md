@@ -1,8 +1,8 @@
 # What is this?
 
-I wanted to create a board that would show me flights overhead and show me information about the flights. I live on a flight path and I hear planes overhead constantly, and I want to see a visual alert of the airline, airplane, origin, destination, and aircraft type.
+I wanted to create a board that would show me flights overhead and show me information about the flights. I live on a flight path and I hear planes overhead constantly, and I wanted to see a visual alert of the airline, airplane, origin, destination, and aircraft type.
 
-I wanted to do this the old school way, with a split-flap display, but I saw the price of a Vestaboard and thought: let me do a proof of concept first with an LED Matrix, which is MUCH cheaper and helps me see how well this code works.
+My original plan was to do this the old school way, with a split-flap display, but I saw the price of a Vestaboard and thought: let me do a proof of concept first with an LED Matrix, which is MUCH cheaper and helps me see how well this code works.
 
 I know there are quite a few projects where people have built something similar, and some kits where everything is built including the software (which is far slicker than this), but there's something about being able to customize this the way I want it to look.
 
@@ -21,7 +21,7 @@ This has the benefit of coming with a speaker as well, which means I can play an
 https://www.youtube.com/watch?v=HaiT5OJEGlo (you can google airport chimes and pick your favorite one to play)
 
 128x64 RGB LED Matrix: https://www.aliexpress.us/item/3256806484698558.html
-It's tricky using AliExpress, you have to double and triple check the chips on the matrix itself to make sure it's compatible
+It's tricky using AliExpress, you have to double and triple check the chips on the matrix itself to make sure it's compatible, fortunately at the time this one was working
 
 I know that Pimoroni and Adafruit sell this as well, or at least similar components, but everything was out of stock when I ordered, hence me going this route. They're more expensive but you don't have to play the "will this combo work" guessing game.
 
