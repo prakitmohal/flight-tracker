@@ -7,6 +7,7 @@
 #include <Preferences.h>
 #include "page.h"
 #include "secrets.h"
+#include "audio.h"
 
 // ---- EDIT THESE ----
 const char* HOSTNAME = "flight-tracker";
@@ -33,6 +34,7 @@ Mode mode = MODE_COLOR;
 uint16_t fillColor = 0x07E0;            // green (RGB565)
 uint16_t imgBuf[IMG_W * IMG_H];
 bool hasImage = false;
+bool frameBlank = false;   // true when the last Pi frame was all black
 
 void applyPower() {
   display->setBrightness8(isOn ? level : 0);
@@ -130,6 +132,7 @@ void handleCommand() {
   if      (c == "on")    { isOn = true;  applyPower(); }
   else if (c == "off")   { isOn = false; applyPower(); }
   else if (c == "clear") { mode = MODE_BLANK; saveState(); drawScreen(); }
+  else if (c == "chime") { requestChime(); }
 
   server.send(200, "text/plain", "ok");
 }
@@ -147,15 +150,44 @@ void handleFrame() {
 
   uint16_t *buf = canvas.getBuffer();
   const char *h = hex.c_str();
+  uint16_t any = 0;
   for (int i = 0; i < TOTAL_W * PANEL_H; i++) {
     buf[i] = (hexVal(h[0]) << 12) | (hexVal(h[1]) << 8) |
              (hexVal(h[2]) << 4)  |  hexVal(h[3]);
+    any |= buf[i];
     h += 4;
   }
+  frameBlank = (any == 0);
 
   mode = MODE_FRAME;   // deliberately not saved to flash
   present();
   server.send(200, "text/plain", "ok");
+}
+
+void handleVolume() {
+  if (server.hasArg("v")) {
+    chimeVolume = constrain(server.arg("v").toInt(), 0, 100);
+    prefs.begin("matrix", false);
+    prefs.putUChar("vol", chimeVolume);
+    prefs.end();
+  }
+  server.send(200, "text/plain", String(chimeVolume));
+}
+
+void handleStatus() {
+  const char* m = "blank";
+  switch (mode) {
+    case MODE_COLOR: m = "color"; break;
+    case MODE_IMAGE: m = "image"; break;
+    case MODE_FRAME: m = frameBlank ? "blank" : "flight"; break;
+    default:         m = "blank"; break;
+  }
+  String s = "{\"on\":";
+  s += isOn ? "true" : "false";
+  s += ",\"mode\":\"";
+  s += m;
+  s += "\"}";
+  server.send(200, "application/json", s);
 }
 
 void setup() {
@@ -186,6 +218,8 @@ void setup() {
 
   MDNS.begin(HOSTNAME);
 
+  server.on("/status", handleStatus);
+  server.on("/vol", handleVolume);
   server.on("/frame", HTTP_POST, handleFrame);
   server.on("/", []() { server.send_P(200, "text/html", PAGE); });
   server.on("/do", handleCommand);
@@ -201,7 +235,11 @@ void setup() {
   ArduinoOTA.setHostname(HOSTNAME);
   ArduinoOTA.setPassword(OTA_PASS);
   ArduinoOTA.begin();
-}
+
+  prefs.begin("matrix", false);
+  chimeVolume = prefs.getUChar("vol", 55);
+  prefs.end();
+  audioBegin();}
 
 void loop() {
   server.handleClient();
