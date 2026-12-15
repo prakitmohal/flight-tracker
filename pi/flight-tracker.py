@@ -69,10 +69,12 @@ def render(m):
 
     return img
 
+
 def send_frame(img):
+    raw = img.convert("RGB").tobytes()   # r,g,b,r,g,b,...
     hexdata = "".join(
-        f"{((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3):04x}"
-        for r, g, b in img.convert("RGB").getdata()
+        f"{((raw[i] & 0xF8) << 8) | ((raw[i + 1] & 0xFC) << 3) | (raw[i + 2] >> 3):04x}"
+        for i in range(0, len(raw), 3)
     )
     requests.post(boardUrl, data=hexdata,
                   headers={"Content-Type": "text/plain"}, timeout=10)
