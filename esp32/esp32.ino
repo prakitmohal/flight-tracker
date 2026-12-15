@@ -20,7 +20,7 @@ const bool  FLIP_180 = true;   // the way my cables are, it's easier to mount th
 #define IMG_W       32
 #define IMG_H       32
 
-enum Mode : uint8_t { MODE_BLANK = 0, MODE_COLOR = 1, MODE_IMAGE = 2 };
+enum Mode : uint8_t { MODE_BLANK = 0, MODE_COLOR = 1, MODE_IMAGE = 2, MODE_FRAME = 3 };
 
 MatrixPanel_I2S_DMA *display = nullptr;
 GFXcanvas16 canvas(TOTAL_W, PANEL_H);   // off-screen drawing buffer
@@ -51,6 +51,7 @@ void present() {
 }
 
 void drawScreen() {
+  if (mode == MODE_FRAME) { present(); return; }
   canvas.fillScreen(0);   // start from black
 
   if (mode == MODE_COLOR) {
@@ -133,6 +134,30 @@ void handleCommand() {
   server.send(200, "text/plain", "ok");
 }
 
+static inline uint8_t hexVal(char c) {
+  return (c <= '9') ? (c - '0') : ((c | 0x20) - 'a' + 10);
+}
+
+void handleFrame() {
+  const String &hex = server.arg("plain");
+  if (hex.length() != TOTAL_W * PANEL_H * 4) {
+    server.send(400, "text/plain", "Bad frame size");
+    return;
+  }
+
+  uint16_t *buf = canvas.getBuffer();
+  const char *h = hex.c_str();
+  for (int i = 0; i < TOTAL_W * PANEL_H; i++) {
+    buf[i] = (hexVal(h[0]) << 12) | (hexVal(h[1]) << 8) |
+             (hexVal(h[2]) << 4)  |  hexVal(h[3]);
+    h += 4;
+  }
+
+  mode = MODE_FRAME;   // deliberately not saved to flash
+  present();
+  server.send(200, "text/plain", "ok");
+}
+
 void setup() {
   Serial.begin(115200);
 
@@ -161,6 +186,7 @@ void setup() {
 
   MDNS.begin(HOSTNAME);
 
+  server.on("/frame", HTTP_POST, handleFrame);
   server.on("/", []() { server.send_P(200, "text/html", PAGE); });
   server.on("/do", handleCommand);
   server.on("/color", handleColor);
