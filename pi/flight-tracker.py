@@ -77,6 +77,18 @@ def send_frame(img):
     requests.post(boardUrl, data=hexdata,
                   headers={"Content-Type": "text/plain"}, timeout=10)
 
+def blank_screen():
+    try:
+        send_frame(Image.new("RGB", (W, H), "black"))
+    except requests.RequestException as e:
+        print("Board blank failed:", e)
+
+def play_chime():
+    try:
+        requests.get(boardUrl.replace("/frame", "/do?c=chime"), timeout=5)
+    except requests.RequestException as e:
+        print("Chime failed:", e)
+
 # notification sent
 def notify(link, message):
 
@@ -105,7 +117,9 @@ def notify(link, message):
     except requests.RequestException as e:
         print("Notification failed:", e)
 
-    # new: draw it on the LED board
+    # play chime and draw it on the LED board
+    play_chime()
+    
     try:
         send_frame(render(message))
     except requests.RequestException as e:
@@ -140,9 +154,11 @@ if "--test" in sys.argv:
     callsign = sys.argv[i + 1] if len(sys.argv) > i + 1 else "UAL123"
     m = Message(callsign, 35000, "United", "Boeing 737", "JFK", "LAX")
     notify(ntfyUrl, m)
+    
+    time.sleep(10)
+    blank_screen() 
+    
     sys.exit()
-
-
 
 while(1):
    
@@ -181,7 +197,7 @@ while(1):
         print(flightData[0])
 
         # if a plane is within 1.5nm we can hear it
-        if flightData[0].distance < 1.5:
+        if flightData[0].distance < 15:
            
             flightNum = flightData[0].flightNum
            
@@ -191,12 +207,15 @@ while(1):
             altitude = flightData[0].altitude
             aircraft = flightData[0].aircraft
             airline = flightData[0].airline
+            origin = ""
+            destination = ""
 
             # hit the API to gather some more info. Only do it if there's a flightnumber
-            if flightNum:
+            if (False):
+            #flightNum:
             
                 apiCall = {"planes": [{"callsign": flightNum}]}
-                response = requests.post(secretUrl,json=apiCall)
+                response = requests.post(adsbUrl,json=apiCall)
                 data = response.json()
 
                 print(json.dumps(data, indent=4))
@@ -204,15 +223,14 @@ while(1):
                 if data[0].get('_airports'):
                     origin = data[0]['_airports'][0]['iata']
                     destination = data[0]['_airports'][1]['iata']
-                else:
-                    origin = ""
-                    destination = ""
 
             payload.append(Message(flightNum,altitude,airline,aircraft,origin,destination))
             notify(ntfyUrl,payload[0])
 
             # mute notifications so we're not hammered with them
-            time.sleep(105)
+            time.sleep(30)
+            blank_screen() 
+            time.sleep(30)
     
     time.sleep(15)
 
