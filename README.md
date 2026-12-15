@@ -12,13 +12,12 @@ There are two parts to this, the ADSB Feeder (which knows what's overhead) and t
 
 ### ADSB Feeder
 
-ADSB is the protocal which all commercial flights use to broadcast their location, which is how I know there's a plane overhead (it's happening locally; no need for me to call an external API to get that info.) I'm a huge fan of https://adsb.im/ , because it has everything set up to feed Flightradar24 and FlightAware, amongst other services. I like those because feeding it gives you access to more of their data (specifically flight history, so you can see how delayed an upcoming flight could be based on trends). You'll need a supported Raspberry Pi or equivalent along with the ADSB dongle and antenna, this gives some decent info on what to look for: https://www.flightaware.com/adsb/piaware/build/ . This also provides a nice JSON file to use to determine the location of all airplanes it can see, which is the basis of the code to scan for aircraft overhead.
+ADSB is the protocol which all commercial flights use to broadcast their location, which is how I know there's a plane overhead (it's happening locally; no need for me to call an external API to get that info.) I'm a huge fan of https://adsb.im/ , because it has everything set up to feed Flightradar24 and FlightAware, amongst other services. I like those because feeding it gives you access to more of their data (specifically flight history, so you can see how delayed an upcoming flight could be based on trends). You'll also need to feed to ADSB.lol since that's the API this is using to get airline and route data and you'll need their key. You'll need a supported Raspberry Pi or equivalent along with the ADSB dongle and antenna, this gives some decent info on what to look for: https://www.flightaware.com/adsb/piaware/build/ . ASDB.im also also provides a nice JSON file to use to determine the location of all airplanes it can see, which is the basis of the code to scan for aircraft overhead.
 
 ### RGB Matrix
 
 Board: https://www.waveshare.com/esp32-s3-rgb-matrix.htm
 This has the benefit of coming with a speaker as well, which means I can play an airport chime when a plane arrives 
-https://www.youtube.com/watch?v=HaiT5OJEGlo (you can google airport chimes and pick your favorite one to play, just get it in mp3 format)
 
 128x64 RGB LED Matrix: https://www.aliexpress.us/item/3256806484698558.html
 It's tricky using AliExpress, you have to double and triple check the chips on the matrix itself to make sure it's compatible, fortunately at the time this one was working.
@@ -26,12 +25,6 @@ It's tricky using AliExpress, you have to double and triple check the chips on t
 Power Supply: You need a Raspberry Pi 5 compatible power supply (5.1V / 5A, often labeled as 27W). The power coming out of the Waveshare is plenty to power the entire matrix if it's all lit up.
 
 I know that Pimoroni and Adafruit sell similar components, but everything was out of stock when I ordered, hence me going this route. They're more expensive but you don't have to play the "will this combo work" guessing game nor wait for overseas shipping.
-
-To program the board you'll need the Arduino IDE. Note you'll have to download a bunch of libraries initially to get this to work
-
-## Other Components
-
-You can mass download airline logos using the instructions here (also an inspiration for this): https://learn.adafruit.com/matrixportal-s3-flight-proximity-tracker . I decided to download logos manually since for my use case there's only a handful of airlines flying above my house, rather than trying to program a logo for every single carrier that's ever existed ever, and just keep loading the folder with logos as ones are missing.
 
 # FAQs
 
