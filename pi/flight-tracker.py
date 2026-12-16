@@ -137,10 +137,11 @@ def notify(link, message):
     print(payload)
 
     # existing notification
-    try:
-        requests.post(link, payload, timeout=10)
-    except requests.RequestException as e:
-        print("Notification failed:", e)
+    # turn on if you want to notify NTFY
+    #try:
+    #    requests.post(link, payload, timeout=10)
+    #except requests.RequestException as e:
+    #    print("Notification failed:", e)
 
     # play chime and draw it on the LED board
     play_chime()
@@ -248,8 +249,7 @@ while(1):
                                     
             payload.append(Message(flightNum,altitude,airline,aircraft,origin,destination))
             
-            # turn on if you want to notify NTFY
-            # notify(ntfyUrl,payload[0])
+            notify(ntfyUrl,payload[0])
 
             # mute notifications so we're not hammered with them for the same flight
             time.sleep(10)
