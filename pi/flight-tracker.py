@@ -252,9 +252,9 @@ while(1):
             notify(ntfyUrl,payload[0])
 
             # mute notifications so we're not hammered with them for the same flight
-            time.sleep(10)
+            time.sleep(30)
             blank_screen() 
-            time.sleep(90)
+            time.sleep(60)
    
     # poll every 5 seconds 
     time.sleep(5)
