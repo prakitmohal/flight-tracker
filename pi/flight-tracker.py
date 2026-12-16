@@ -223,7 +223,7 @@ while(1):
         print(flightData[0])
 
         # if a plane is within 1.5nm we can hear it
-        if flightData[0].distance < 15:
+        if flightData[0].distance < 1.5:
            
             flightNum = flightData[0].flightNum
            
