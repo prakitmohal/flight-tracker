@@ -170,10 +170,13 @@ myCoords = (lat,lon)
 Plane = namedtuple("Plane",["flightNum","distance","altitude","aircraft","airline","lat","lon"])
 Message = namedtuple("Message",["flightNum","altitude","airline","aircraft","origin","destination"])
 
+# if a plane is within 1.5 nm I can hear it at my place (unless it's at 35k feet)
+minDistance = 1.5
+
 
 # calling this code with test puts in a test aircraft
-if "--test" in sys.argv:
-    i = sys.argv.index("--test")
+if "--test1" in sys.argv:
+    i = sys.argv.index("--test1")
     callsign = sys.argv[i + 1] if len(sys.argv) > i + 1 else "UAL123"
     m = Message(callsign, 35000, "United", "Boeing 737", "JFK", "LAX")
     notify(ntfyUrl, m)
@@ -182,6 +185,10 @@ if "--test" in sys.argv:
     blank_screen() 
     
     sys.exit()
+
+# Calling this code just grabs info for the nearest plane each time
+if "--test2" in sys.argv:
+    minDistance = 1000
 
 
 routes.init()
@@ -222,8 +229,7 @@ while(1):
         print(datetime.datetime.fromtimestamp(data['now']).strftime('%Y-%m-%d %I:%M:%S %p\n'))
         print(flightData[0])
 
-        # if a plane is within 1.5nm we can hear it
-        if flightData[0].distance < 1.5:
+        if flightData[0].distance < minDistance:
            
             flightNum = flightData[0].flightNum
            
