@@ -4,6 +4,7 @@ from collections import namedtuple
 
 W, H = 128, 64
 FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+LOGO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "airline-logos")
 
 def font(size):
     try:
@@ -13,16 +14,35 @@ def font(size):
 
 def load_logo(flightNum):
     # airline code = first 3 letters of the callsign (UAL, DAL...)
-    
     code = flightNum[:3].upper()
-    path = os.path.join(os.path.dirname(__file__), "airline-logos", code + ".bmp")
-    if not (code.isalpha() and os.path.exists(path)):
+    if len(code) != 3 or not code.isalpha():
         return None
-    logo = Image.open(path).convert("RGB")
-    logo.thumbnail((32, 32), Image.LANCZOS)
-    box = Image.new("RGB", (32, 32), "black")
-    box.paste(logo, ((32 - logo.width) // 2, (32 - logo.height) // 2))
-    return box
+
+    try:
+        names = sorted(os.listdir(LOGO_DIR))
+    except OSError:
+        return None
+
+    for name in names:
+        stem, ext = os.path.splitext(name)
+        if stem.upper() != code:
+            continue
+        try:
+            logo = Image.open(os.path.join(LOGO_DIR, name)).convert("RGBA")
+        except OSError:
+            continue   # not an image, or unreadable: try the next match
+
+        # flatten any transparency onto black
+        bg = Image.new("RGBA", logo.size, "black")
+        logo = Image.alpha_composite(bg, logo).convert("RGB")
+
+        # scale to fit 32x32, keeping aspect ratio, then center on black
+        logo = ImageOps.contain(logo, (32, 32), Image.LANCZOS)
+        box = Image.new("RGB", (32, 32), "black")
+        box.paste(logo, ((32 - logo.width) // 2, (32 - logo.height) // 2))
+        return box
+
+    return None
 
 def fit_font(d, text, max_w, start=12, min_size=6):
     # largest font size (up to `start`) at which the text fits max_w pixels
