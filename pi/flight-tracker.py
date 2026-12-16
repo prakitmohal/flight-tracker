@@ -1,20 +1,20 @@
-import os, requests, json, time, geopy.distance, sys, base64, datetime, re, configparser
-from PIL import Image, ImageDraw, ImageFont
+import os, requests, json, time, geopy.distance, sys, base64, datetime, re, configparser, routes, airlines
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 from collections import namedtuple
 
 W, H = 128, 64
-FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 LOGO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "airline-logos")
 
 def font(size):
     try:
-        return ImageFont.truetype(FONT_BOLD, size)
+        return ImageFont.truetype(FONT, size)
     except OSError:
         return ImageFont.load_default()
 
-def load_logo(flightNum):
-    # airline code = first 3 letters of the callsign (UAL, DAL...)
-    code = flightNum[:3].upper()
+def load_logo(flightNum, owner=None):
+    code = airlines.logo_code(flightNum, owner).upper()
+
     if len(code) != 3 or not code.isalpha():
         return None
 
@@ -62,7 +62,7 @@ def render(m):
     d.fontmode = "1"   # no antialiasing: crisper on an LED matrix
 
     # Logo: top left, 32x32 with a 1px white border just outside it
-    logo = load_logo(m.flightNum)
+    logo = load_logo(m.flightNum, m.airline)
     if logo:
         d.rectangle((0, 0, 33, 33), outline="white")
         img.paste(logo, (1, 1))
@@ -70,8 +70,11 @@ def render(m):
     # Lines 1-2: right of the logo (centers at y=8 and y=24)
     tx = 38
     text_w = 126 - tx
-    d.text((tx, 8), m.flightNum,
-           font=fit_font(d, m.flightNum, text_w), fill="white", anchor="lm")
+    
+    flight = airlines.display_flight(m.flightNum, m.airline) 
+    d.text((tx, 8), flight,
+           font=fit_font(d, flight, text_w), fill="white", anchor="lm")
+
     alt = fmt_alt(m.altitude)
     d.text((tx, 24), alt,
            font=fit_font(d, alt, text_w), fill="white", anchor="lm")
@@ -121,7 +124,7 @@ def notify(link, message):
     if message.airline:
         payload += message.airline + " "
 
-    payload += message.flightNum + "\n"
+    payload += airlines.display_flight(message.flightNum, message.airline) + "\n"
 
     if message.aircraft:
         payload += message.aircraft + "\n"
@@ -157,16 +160,14 @@ key = configparser.ConfigParser()
 config.read("keys.ini")
 k = config["settings"]
 
-
 feederUrl = "http://" + k["localIp"] + s["feederUrl"]
 lat = float(k["lat"])
 lon = float(k["lon"])
-adsbUrl = s["adsbUrl"]
 ntfyUrl = s["ntfyUrl"] + k["ntfyEndpoint"]
 boardUrl = s["boardUrl"]
 
 myCoords = (lat,lon)
-Plane = namedtuple("Plane",["flightNum","distance","altitude","aircraft","airline"])
+Plane = namedtuple("Plane",["flightNum","distance","altitude","aircraft","airline","lat","lon"])
 Message = namedtuple("Message",["flightNum","altitude","airline","aircraft","origin","destination"])
 
 
@@ -181,6 +182,9 @@ if "--test" in sys.argv:
     blank_screen() 
     
     sys.exit()
+
+
+routes.init()
 
 while(1):
    
@@ -207,7 +211,7 @@ while(1):
             aircraft = data['aircraft'][x].get('desc')
             airline = data['aircraft'][x].get('ownOp')
 
-            flightData.append(Plane(flightNum,distance,altitude,aircraft,airline))
+            flightData.append(Plane(flightNum,distance,altitude,aircraft,airline,dataCoords[0],dataCoords[1]))
 
     # sort the list by distance
     if len(flightData) >= 1:
@@ -219,7 +223,7 @@ while(1):
         print(flightData[0])
 
         # if a plane is within 1.5nm we can hear it
-        if flightData[0].distance < 1.5:
+        if flightData[0].distance < 15:
            
             flightNum = flightData[0].flightNum
            
@@ -232,20 +236,10 @@ while(1):
             origin = ""
             destination = ""
 
-            # hit the API to gather some more info. Only do it if there's a flightnumber
-            if (False):
-            #flightNum:
-            
-                apiCall = {"planes": [{"callsign": flightNum}]}
-                response = requests.post(adsbUrl,json=apiCall)
-                data = response.json()
-
-                print(json.dumps(data, indent=4))
-
-                if data[0].get('_airports'):
-                    origin = data[0]['_airports'][0]['iata']
-                    destination = data[0]['_airports'][1]['iata']
-
+            if flightNum:
+                origin, destination = routes.lookup_route(
+                    flightNum, flightData[0].lat, flightData[0].lon)
+                                    
             payload.append(Message(flightNum,altitude,airline,aircraft,origin,destination))
             notify(ntfyUrl,payload[0])
 
@@ -253,6 +247,7 @@ while(1):
             time.sleep(10)
             blank_screen() 
             time.sleep(90)
-    
-    time.sleep(15)
+   
+    # poll every 5 seconds 
+    time.sleep(5)
 
