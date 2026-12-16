@@ -2,6 +2,7 @@ import csv, glob, os, subprocess, time
 import geopy.distance
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "standing-data")
+REPO_URL = "https://github.com/vradarserver/standing-data.git"
 REFRESH_SECONDS = 24 * 3600
 
 _airports = {}     # ICAO code -> (iata, lat, lon)
@@ -10,6 +11,10 @@ _last_pull = 0
 
 def _pull():
     try:
+        if not os.path.exists(DATA_DIR):
+            subprocess.run(["git", "clone", "--depth", "1", REPO_URL, DATA_DIR],
+                           timeout=120, check=True, capture_output=True)
+            return
         subprocess.run(["git", "-C", DATA_DIR, "pull", "--ff-only", "-q"],
                        timeout=120, check=True, capture_output=True)
     except (subprocess.SubprocessError, OSError) as e:
