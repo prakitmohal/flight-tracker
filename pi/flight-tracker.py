@@ -247,9 +247,11 @@ while(1):
                     flightNum, flightData[0].lat, flightData[0].lon)
                                     
             payload.append(Message(flightNum,altitude,airline,aircraft,origin,destination))
-            notify(ntfyUrl,payload[0])
+            
+            # turn on if you want to notify NTFY
+            # notify(ntfyUrl,payload[0])
 
-            # mute notifications so we're not hammered with them
+            # mute notifications so we're not hammered with them for the same flight
             time.sleep(10)
             blank_screen() 
             time.sleep(90)
