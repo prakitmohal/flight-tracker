@@ -253,7 +253,6 @@ while(1):
             time.sleep(10)
             blank_screen() 
             time.sleep(90)
-   
-    # poll every 5 seconds 
-    time.sleep(5)
+    
+    time.sleep(15)
 
