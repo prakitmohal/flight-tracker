@@ -3,6 +3,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 from collections import namedtuple
 
 W, H = 128, 64
+LOGO_SIZE = 35
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 LOGO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "airline-logos")
 
@@ -36,15 +37,15 @@ def load_logo(flightNum, owner=None):
         bg = Image.new("RGBA", logo.size, "black")
         logo = Image.alpha_composite(bg, logo).convert("RGB")
 
-        # scale to fit 32x32, keeping aspect ratio, then center on black
-        logo = ImageOps.contain(logo, (32, 32), Image.LANCZOS)
-        box = Image.new("RGB", (32, 32), "black")
-        box.paste(logo, ((32 - logo.width) // 2, (32 - logo.height) // 2))
+        # scale to fit the logo area, keeping aspect ratio, then center on black
+        logo = ImageOps.contain(logo, (LOGO_SIZE, LOGO_SIZE), Image.LANCZOS)
+        box = Image.new("RGB", (LOGO_SIZE, LOGO_SIZE), "black")
+        box.paste(logo, ((LOGO_SIZE - logo.width) // 2, (LOGO_SIZE - logo.height) // 2))
         return box
 
     return None
 
-def fit_font(d, text, max_w, start=11, min_size=6):
+def fit_font(d, text, max_w, start=12, min_size=6):
     # largest font size (up to `start`) at which the text fits max_w pixels
     for size in range(start, min_size - 1, -1):
         f = font(size)
@@ -56,42 +57,53 @@ def fmt_alt(alt):
     # alt_baro can be the string "ground"
     return f"{alt:,} ft" if isinstance(alt, (int, float)) else str(alt)
 
+def fmt_heading(track):
+    directions = (
+        "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
+        "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW",
+    )
+    if not isinstance(track, (int, float)):
+        return ""
+    return directions[int((track % 360 + 11.25) // 22.5) % len(directions)]
+
 def render(m):
     img = Image.new("RGB", (W, H), "black")
     d = ImageDraw.Draw(img)
     d.fontmode = "1"   # no antialiasing: crisper on an LED matrix
 
-    # Logo: top left, 32x32 with a 1px white border just outside it
+    # Logo: top left, with a 1px white border just outside it
     logo = load_logo(m.flightNum, m.airline)
     if logo:
-        d.rectangle((0, 0, 33, 33), outline="white")
+        d.rectangle((0, 0, LOGO_SIZE + 1, LOGO_SIZE + 1), outline="white")
         img.paste(logo, (1, 1))
 
-    # Lines 1-3: right of the logo
-    tx = 38
+    # Lines 1-2: right of the logo
+    tx = LOGO_SIZE + 6
     text_w = 126 - tx
 
-    if m.airline:
-        d.text((tx, 6), m.airline,
-               font=fit_font(d, m.airline, text_w), fill="white", anchor="lm")
-
     flight = airlines.display_flight(m.flightNum, m.airline)
-    d.text((tx, 18), flight,
+    d.text((tx, 6), flight,
            font=fit_font(d, flight, text_w), fill="white", anchor="lm")
 
     alt = fmt_alt(m.altitude)
-    d.text((tx, 30), alt,
+    heading = fmt_heading(m.track)
+    if heading:
+        alt += f" {heading}"
+    d.text((tx, 19), alt,
            font=fit_font(d, alt, text_w), fill="white", anchor="lm")
 
-    # Line 4: route, centered
+    # Lines 3-5: centered across the display
     if m.origin:
         route = f"{m.origin}->{m.destination}"
-        d.text((64, 43), route,
-               font=fit_font(d, route, 124), fill="white", anchor="mm")
+        d.text((tx, 32), route,
+               font=fit_font(d, route, text_w), fill="white", anchor="lm")
 
-    # Line 5: aircraft type, centered
+    if m.airline:
+        d.text((64, 45), m.airline,
+               font=fit_font(d, m.airline, 124), fill="white", anchor="mm")
+
     if m.aircraft:
-        d.text((64, 56), m.aircraft,
+        d.text((64, 58), m.aircraft,
                font=fit_font(d, m.aircraft, 124), fill="white", anchor="mm")
 
     return img
@@ -173,7 +185,7 @@ boardUrl = s["boardUrl"]
 
 myCoords = (lat,lon)
 Plane = namedtuple("Plane",["flightNum","distance","altitude","aircraft","airline","lat","lon","track"])
-Message = namedtuple("Message",["flightNum","altitude","airline","aircraft","origin","destination"])
+Message = namedtuple("Message",["flightNum","altitude","airline","aircraft","origin","destination","track"])
 
 # if a plane is within 1.5 nm I can hear it at my place (unless it's at 35k feet)
 minDistance = 1.5
@@ -227,6 +239,7 @@ if args.flight:
         aircraft_data.get("desc") or aircraft_data.get("t"),
         origin,
         destination,
+        aircraft_data.get("track"),
     )
     notify(ntfyUrl, message)
     raise SystemExit(0)
@@ -287,7 +300,9 @@ while(1):
                     flightNum, flightData[0].lat, flightData[0].lon,
                     flightData[0].track)
                                     
-            payload.append(Message(flightNum,altitude,airline,aircraft,origin,destination))
+            payload.append(Message(
+                flightNum, altitude, airline, aircraft, origin, destination,
+                flightData[0].track))
             
             notify(ntfyUrl,payload[0])
 
