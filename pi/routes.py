@@ -1,4 +1,4 @@
-import csv, glob, os, subprocess, time
+import csv, glob, math, os, subprocess, time
 import geopy.distance
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "standing-data")
@@ -66,8 +66,25 @@ def init():
 def _nm(a, b):
     return geopy.distance.great_circle(a, b).nm
 
-def lookup_route(callsign, lat, lon):
-    """Returns (origin, destination) as IATA codes, or ("", "") if unknown or it doesn't fit."""
+def _bearing(a, b):
+    lat1, lon1 = map(math.radians, a)
+    lat2, lon2 = map(math.radians, b)
+    delta_lon = lon2 - lon1
+    y = math.sin(delta_lon) * math.cos(lat2)
+    x = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(delta_lon)
+    return (math.degrees(math.atan2(y, x)) + 360) % 360
+
+def _heading_error(track, bearing):
+    try:
+        track = float(track)
+    except (TypeError, ValueError):
+        return 0
+    if not math.isfinite(track):
+        return 0
+    return abs((track - bearing + 180) % 360 - 180)
+
+def lookup_route(callsign, lat, lon, track=None):
+    """Returns the current route leg as IATA codes, or ("", "") if unknown."""
     if time.time() - _last_pull > REFRESH_SECONDS:
         init()
 
@@ -87,13 +104,17 @@ def lookup_route(callsign, lat, lon):
             op, dp = _airports[o][1:], _airports[d][1:]
             leg = _nm(op, dp)
             detour = _nm(plane, op) + _nm(plane, dp) - leg   # ~0 when on the path
-            if best is None or detour < best[0]:
-                best = (detour, leg, o, d)
+            heading_error = _heading_error(track, _bearing(plane, dp))
+            # Reciprocal legs share a path; tolerate floating-point drift before using heading.
+            same_path = best is not None and abs(detour - best[0]) <= 0.1
+            if (best is None or detour < best[0] - 0.1
+                    or (same_path and heading_error < best[1])):
+                best = (detour, heading_error, leg, o, d)
 
     if best is None:
         return "", ""
 
-    detour, leg, o, d = best
+    detour, _, leg, o, d = best
     if detour > max(40, 0.15 * leg):
         print(f"{o}-{d} for {callsign} doesn't fit the plane's position; ignoring")
         return "", ""

@@ -168,7 +168,7 @@ ntfyUrl = s["ntfyUrl"] + k["ntfyEndpoint"]
 boardUrl = s["boardUrl"]
 
 myCoords = (lat,lon)
-Plane = namedtuple("Plane",["flightNum","distance","altitude","aircraft","airline","lat","lon"])
+Plane = namedtuple("Plane",["flightNum","distance","altitude","aircraft","airline","lat","lon","track"])
 Message = namedtuple("Message",["flightNum","altitude","airline","aircraft","origin","destination"])
 
 # if a plane is within 1.5 nm I can hear it at my place (unless it's at 35k feet)
@@ -214,7 +214,8 @@ if args.flight:
         raise SystemExit(1)
 
     origin, destination = routes.lookup_route(
-        callsign, aircraft_data["lat"], aircraft_data["lon"])
+        callsign, aircraft_data["lat"], aircraft_data["lon"],
+        aircraft_data.get("track"))
     message = Message(
         callsign,
         aircraft_data["alt_baro"],
@@ -251,7 +252,9 @@ while(1):
             aircraft = data['aircraft'][x].get('desc') or data['aircraft'][x].get('t')
             airline = data['aircraft'][x].get('ownOp')
 
-            flightData.append(Plane(flightNum,distance,altitude,aircraft,airline,dataCoords[0],dataCoords[1]))
+            flightData.append(Plane(
+                flightNum, distance, altitude, aircraft, airline,
+                dataCoords[0], dataCoords[1], data['aircraft'][x].get('track')))
 
     # sort the list by distance
     if len(flightData) >= 1:
@@ -277,7 +280,8 @@ while(1):
 
             if flightNum:
                 origin, destination = routes.lookup_route(
-                    flightNum, flightData[0].lat, flightData[0].lon)
+                    flightNum, flightData[0].lat, flightData[0].lon,
+                    flightData[0].track)
                                     
             payload.append(Message(flightNum,altitude,airline,aircraft,origin,destination))
             
