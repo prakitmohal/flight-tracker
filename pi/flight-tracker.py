@@ -216,7 +216,7 @@ while(1):
             distance = round(geopy.distance.distance(myCoords,dataCoords).nm,1)
 
             altitude = data['aircraft'][x]['alt_baro']
-            aircraft = data['aircraft'][x].get('desc')
+            aircraft = data['aircraft'][x].get('desc') or data['aircraft'][x].get('t')
             airline = data['aircraft'][x].get('ownOp')
 
             flightData.append(Plane(flightNum,distance,altitude,aircraft,airline,dataCoords[0],dataCoords[1]))
