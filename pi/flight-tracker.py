@@ -1,11 +1,15 @@
-import os, requests, json, time, geopy.distance, argparse, base64, datetime, re, configparser, routes, airlines, aircraft_names
+import os, requests, json, time, geopy.distance, argparse, base64, datetime, re, configparser, math, routes, airlines, aircraft_names
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from collections import namedtuple
 
 W, H = 128, 64
 LOGO_SIZE = 35
+NAME_FONT_SIZE = 12
+NAME_WIDTH = 124
+NAME_SCROLL_GAP = 24
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 LOGO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "airline-logos")
+BOARD_SESSION = requests.Session()
 
 def font(size):
     try:
@@ -13,8 +17,8 @@ def font(size):
     except OSError:
         return ImageFont.load_default()
 
-def load_logo(flightNum, owner=None):
-    code = airlines.logo_code(flightNum, owner).upper()
+def load_logo(flightNum):
+    code = airlines.logo_code(flightNum).upper()
 
     try:
         names = sorted(os.listdir(LOGO_DIR))
@@ -27,7 +31,7 @@ def load_logo(flightNum, owner=None):
         and os.path.splitext(name)[0].upper() == code
     ]
 
-    for name in matches + ["jet-emoji.png"]:
+    for name in matches + ["jet-emoji.jpeg"]:
         try:
             logo = Image.open(os.path.join(LOGO_DIR, name)).convert("RGBA")
         except OSError:
@@ -67,13 +71,22 @@ def fmt_heading(track):
     direction = directions[int((track % 360 + 11.25) // 22.5) % len(directions)]
     return "\u2009".join(direction)
 
+def draw_name(d, text, y):
+    f = font(NAME_FONT_SIZE)
+    text_width = d.textlength(text, font=f)
+    if text_width <= NAME_WIDTH:
+        d.text((64, y), text, font=f, fill="white", anchor="mm")
+    else:
+        d.text((2, y), text, font=f, fill="white", anchor="lm")
+
+
 def render(m):
     img = Image.new("RGB", (W, H), "black")
     d = ImageDraw.Draw(img)
     d.fontmode = "1"   # no antialiasing: crisper on an LED matrix
 
     # Logo: top left, with a 1px white border just outside it
-    logo = load_logo(m.flightNum, m.airline)
+    logo = load_logo(m.flightNum)
     if logo:
         d.rectangle((0, 0, LOGO_SIZE + 1, LOGO_SIZE + 1), outline="white")
         img.paste(logo, (1, 1))
@@ -82,7 +95,7 @@ def render(m):
     tx = LOGO_SIZE + 6
     text_w = 126 - tx
 
-    flight = airlines.display_flight(m.flightNum, m.airline)
+    flight = airlines.display_flight(m.flightNum)
     d.text((tx, 6), flight,
            font=fit_font(d, flight, text_w), fill="white", anchor="lm")
 
@@ -101,31 +114,107 @@ def render(m):
 
     airline = airlines.display_airline(m.flightNum, m.airline)
     if airline:
-        d.text((64, 45), airline,
-               font=fit_font(d, airline, 124), fill="white", anchor="mm")
+        draw_name(d, airline, 45)
 
     aircraft = aircraft_names.display_name(m.aircraft)
     if aircraft:
-        d.text((64, 58), aircraft,
-               font=fit_font(d, aircraft, 124), fill="white", anchor="mm")
+        draw_name(d, aircraft, 58)
 
     return img
 
 
-def send_frame(img):
+def marquee_mask(text, y):
+    f = font(NAME_FONT_SIZE)
+    measure = ImageDraw.Draw(Image.new("1", (1, H), 0))
+    text_width = math.ceil(measure.textlength(text, font=f))
+    if text_width <= NAME_WIDTH:
+        return None
+    cycle_width = text_width + NAME_SCROLL_GAP
+
+    image = Image.new("1", (cycle_width, H), 0)
+    d = ImageDraw.Draw(image)
+    d.fontmode = "1"
+    d.text((0, y), text, font=f, fill=1, anchor="lm")
+    bbox = image.getbbox()
+    if not bbox:
+        return None
+
+    top, bottom = bbox[1], bbox[3]
+    image = image.crop((0, top, cycle_width, bottom))
+    row_bytes = (cycle_width + 7) // 8
+    bitmap = bytearray(row_bytes * image.height)
+    for row in range(image.height):
+        for x in range(cycle_width):
+            if image.getpixel((x, row)):
+                bitmap[row * row_bytes + x // 8] |= 0x80 >> (x % 8)
+
+    return {
+        "width": cycle_width,
+        "top": top,
+        "height": image.height,
+        "bitmap": bitmap,
+    }
+
+
+def send_marquee(m):
+    airline = airlines.display_airline(m.flightNum, m.airline)
+    aircraft = aircraft_names.display_name(m.aircraft)
+    airline_mask = marquee_mask(airline, 45) if airline else None
+    aircraft_mask = marquee_mask(aircraft, 58) if aircraft else None
+
+    payload = bytearray()
+    for mask in (airline_mask, aircraft_mask):
+        if mask:
+            payload.extend(mask["bitmap"])
+
+    params = {}
+    for prefix, mask in (("a", airline_mask), ("c", aircraft_mask)):
+        params[prefix + "w"] = mask["width"] if mask else 0
+        params[prefix + "t"] = mask["top"] if mask else 0
+        params[prefix + "h"] = mask["height"] if mask else 0
+
+    url = boardUrl.replace("/frame", "/marquee")
+    BOARD_SESSION.post(url, params=params, data=payload.hex(),
+                       headers={"Content-Type": "text/plain"}, timeout=10).raise_for_status()
+
+
+def show_message(m, duration):
+    airline = airlines.display_airline(m.flightNum, m.airline)
+    aircraft = aircraft_names.display_name(m.aircraft)
+    names = [name for name in (airline, aircraft) if name]
+    scroll = any(font(NAME_FONT_SIZE).getlength(name) > NAME_WIDTH for name in names)
+
+    if not scroll:
+        send_frame(render(m))
+        time.sleep(duration)
+        return
+
+    send_frame(render(m))
+    send_marquee(m)
+    time.sleep(duration)
+
+
+def encode_rgb565(img):
     raw = img.convert("RGB").tobytes()   # r,g,b,r,g,b,...
-    hexdata = "".join(
+    return "".join(
         f"{((raw[i] & 0xF8) << 8) | ((raw[i + 1] & 0xFC) << 3) | (raw[i + 2] >> 3):04x}"
         for i in range(0, len(raw), 3)
     )
-    requests.post(boardUrl, data=hexdata,
-                  headers={"Content-Type": "text/plain"}, timeout=10)
+
+
+def send_frame(img):
+    hexdata = encode_rgb565(img)
+    BOARD_SESSION.post(boardUrl, data=hexdata,
+                       headers={"Content-Type": "text/plain"}, timeout=10).raise_for_status()
+
 
 def blank_screen():
     try:
         send_frame(Image.new("RGB", (W, H), "black"))
     except requests.RequestException as e:
         print("Board blank failed:", e)
+        return False
+    return True
 
 def play_chime():
     try:
@@ -134,7 +223,7 @@ def play_chime():
         print("Chime failed:", e)
 
 # notification sent
-def notify(link, message):
+def notify(link, message, display_duration=0):
 
     payload = ""
 
@@ -144,7 +233,7 @@ def notify(link, message):
     if airline:
         payload += airline + " "
 
-    payload += airlines.display_flight(message.flightNum, message.airline) + "\n"
+    payload += airlines.display_flight(message.flightNum) + "\n"
 
     aircraft = aircraft_names.display_name(message.aircraft)
     if aircraft:
@@ -168,7 +257,10 @@ def notify(link, message):
     play_chime()
     
     try:
-        send_frame(render(message))
+        if display_duration:
+            show_message(message, display_duration)
+        else:
+            send_frame(render(message))
     except requests.RequestException as e:
         print("Board update failed:", e)
 
@@ -196,13 +288,23 @@ Message = namedtuple("Message",["flightNum","altitude","airline","aircraft","ori
 minDistance = 1.5
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--flight", metavar="CALLSIGN",
-                    help="look up a callsign in the current ADS-B feed and display it once")
-parser.add_argument("--test2", action="store_true", help=argparse.SUPPRESS)
+display_mode = parser.add_mutually_exclusive_group()
+display_mode.add_argument("--flight", metavar="CALLSIGN",
+                          help="look up a callsign in the current ADS-B feed and display it once")
+display_mode.add_argument("--blank", action="store_true",
+                          help="blank the LED display and exit")
+parser.add_argument("--all", action="store_true",
+                    help="expand the detection range to 1000 nautical miles")
 args = parser.parse_args()
 
+if args.blank:
+    if blank_screen():
+        print("Board blanked.")
+        raise SystemExit(0)
+    raise SystemExit(1)
+
 # Calling this code just grabs info for the nearest plane each time
-if args.test2:
+if args.all:
     minDistance = 1000
 
 
@@ -247,7 +349,7 @@ if args.flight:
         destination,
         aircraft_data.get("track"),
     )
-    notify(ntfyUrl, message)
+    notify(ntfyUrl, message, display_duration=30)
     raise SystemExit(0)
 
 while(1):
@@ -310,12 +412,11 @@ while(1):
                 flightNum, altitude, airline, aircraft, origin, destination,
                 flightData[0].track))
             
-            notify(ntfyUrl,payload[0])
+            notify(ntfyUrl, payload[0], display_duration=60)
 
             # mute notifications so we're not hammered with them for the same flight
-            time.sleep(30)
             blank_screen() 
-            time.sleep(60)
+            time.sleep(30)
    
     # poll every 5 seconds 
     time.sleep(5)

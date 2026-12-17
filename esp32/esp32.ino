@@ -18,6 +18,10 @@ const bool  FLIP_180 = true;   // the way my cables are, it's easier to mount th
 #define PANEL_H     64
 #define PANEL_CHAIN 1
 #define TOTAL_W     (PANEL_W * PANEL_CHAIN)
+#define NAME_TOP    39
+#define NAME_H      (PANEL_H - NAME_TOP)
+#define MAX_MARQUEE_WIDTH 4096
+#define MARQUEE_INTERVAL_MS (1000 / 20) // number of pixels/second. lower the demonimator to make it slower
 #define IMG_W       32
 #define IMG_H       32
 
@@ -36,20 +40,88 @@ uint16_t imgBuf[IMG_W * IMG_H];
 bool hasImage = false;
 bool frameBlank = false;   // true when the last Pi frame was all black
 
+struct MarqueeMask {
+  uint8_t *bitmap;
+  uint16_t width;
+  uint8_t top;
+  uint8_t height;
+  uint16_t offset;
+};
+
+MarqueeMask airlineMarquee = {nullptr, 0, 0, 0, 0};
+MarqueeMask aircraftMarquee = {nullptr, 0, 0, 0, 0};
+bool marqueeActive = false;
+unsigned long lastMarqueeFrame = 0;
+
 void applyPower() {
   display->setBrightness8(isOn ? level : 0);
 }
 
-// Copy the canvas to the panel, rotated 180 if needed
-void present() {
+// Copy a canvas region to the panel, rotated 180 if needed
+void presentRegion(int x0, int y0, int w, int h) {
   uint16_t *buf = canvas.getBuffer();
-  for (int y = 0; y < PANEL_H; y++) {
-    for (int x = 0; x < TOTAL_W; x++) {
+  for (int y = y0; y < y0 + h; y++) {
+    for (int x = x0; x < x0 + w; x++) {
       uint16_t c = buf[y * TOTAL_W + x];
       if (FLIP_180) display->drawPixel(TOTAL_W - 1 - x, PANEL_H - 1 - y, c);
       else          display->drawPixel(x, y, c);
     }
   }
+}
+
+void present() {
+  presentRegion(0, 0, TOTAL_W, PANEL_H);
+}
+
+void clearMarquees() {
+  free(airlineMarquee.bitmap);
+  free(aircraftMarquee.bitmap);
+  airlineMarquee.bitmap = nullptr;
+  airlineMarquee.width = 0;
+  airlineMarquee.top = 0;
+  airlineMarquee.height = 0;
+  airlineMarquee.offset = 0;
+  aircraftMarquee.bitmap = nullptr;
+  aircraftMarquee.width = 0;
+  aircraftMarquee.top = 0;
+  aircraftMarquee.height = 0;
+  aircraftMarquee.offset = 0;
+  marqueeActive = false;
+}
+
+void drawMarqueeMask(const MarqueeMask &mask) {
+  if (!mask.bitmap || !mask.width || !mask.height) return;
+
+  uint16_t *buf = canvas.getBuffer();
+  int rowBytes = (mask.width + 7) / 8;
+  for (int y = 0; y < mask.height; y++) {
+    for (int x = 0; x < TOTAL_W; x++) {
+      int sourceX = (mask.offset + x - 2) % mask.width;
+      if (sourceX < 0) sourceX += mask.width;
+      bool lit = mask.bitmap[y * rowBytes + sourceX / 8] & (0x80 >> (sourceX % 8));
+      buf[(mask.top + y) * TOTAL_W + x] = lit ? 0xFFFF : 0;
+    }
+  }
+}
+
+void renderMarquees() {
+  drawMarqueeMask(airlineMarquee);
+  drawMarqueeMask(aircraftMarquee);
+  presentRegion(0, NAME_TOP, TOTAL_W, NAME_H);
+}
+
+void updateMarquees() {
+  if (!marqueeActive) return;
+  unsigned long now = millis();
+  if (now - lastMarqueeFrame < MARQUEE_INTERVAL_MS) return;
+  lastMarqueeFrame = now;
+  if (airlineMarquee.bitmap) {
+    airlineMarquee.offset = (airlineMarquee.offset + 1) % airlineMarquee.width;
+  }
+  if (aircraftMarquee.bitmap) {
+    aircraftMarquee.offset = (aircraftMarquee.offset + 1) % aircraftMarquee.width;
+  }
+  renderMarquees();
 }
 
 void drawScreen() {
@@ -99,6 +171,7 @@ void handleImage() {
     server.send(400, "text/plain", "Bad image size");
     return;
   }
+  clearMarquees();
   for (int i = 0; i < IMG_W * IMG_H; i++) {
     imgBuf[i] = (uint16_t) strtol(hex.substring(i * 4, i * 4 + 4).c_str(), NULL, 16);
   }
@@ -116,6 +189,7 @@ void handleColor() {
     server.send(400, "text/plain", "Bad color");
     return;
   }
+  clearMarquees();
   long rgb = strtol(hex.c_str(), NULL, 16);
   uint8_t r = (rgb >> 16) & 0xFF;
   uint8_t g = (rgb >> 8) & 0xFF;
@@ -131,7 +205,7 @@ void handleCommand() {
 
   if      (c == "on")    { isOn = true;  applyPower(); }
   else if (c == "off")   { isOn = false; applyPower(); }
-  else if (c == "clear") { mode = MODE_BLANK; saveState(); drawScreen(); }
+  else if (c == "clear") { clearMarquees(); mode = MODE_BLANK; saveState(); drawScreen(); }
   else if (c == "chime") { requestChime(); }
 
   server.send(200, "text/plain", "ok");
@@ -148,6 +222,7 @@ void handleFrame() {
     return;
   }
 
+  clearMarquees();
   uint16_t *buf = canvas.getBuffer();
   const char *h = hex.c_str();
   uint16_t any = 0;
@@ -161,6 +236,74 @@ void handleFrame() {
 
   mode = MODE_FRAME;   // deliberately not saved to flash
   present();
+  server.send(200, "text/plain", "ok");
+}
+
+static size_t marqueeBytes(uint16_t width, uint8_t height) {
+  return ((width + 7) / 8) * height;
+}
+
+static void decodeHexBytes(const char *&hex, uint8_t *output, size_t count) {
+  for (size_t i = 0; i < count; i++) {
+    output[i] = (hexVal(hex[0]) << 4) | hexVal(hex[1]);
+    hex += 2;
+  }
+}
+
+void handleMarquee() {
+  long aw = server.arg("aw").toInt();
+  long at = server.arg("at").toInt();
+  long ah = server.arg("ah").toInt();
+  long cw = server.arg("cw").toInt();
+  long ct = server.arg("ct").toInt();
+  long ch = server.arg("ch").toInt();
+
+  bool airlineValid = aw == 0 ? at == 0 && ah == 0 :
+      aw > 0 && aw <= MAX_MARQUEE_WIDTH && at >= NAME_TOP && ah > 0 && at + ah <= PANEL_H;
+  bool aircraftValid = cw == 0 ? ct == 0 && ch == 0 :
+      cw > 0 && cw <= MAX_MARQUEE_WIDTH && ct >= NAME_TOP && ch > 0 && ct + ch <= PANEL_H;
+  if (!airlineValid || !aircraftValid || (aw == 0 && cw == 0)) {
+    server.send(400, "text/plain", "Bad marquee dimensions");
+    return;
+  }
+
+  size_t airlineSize = marqueeBytes((uint16_t)aw, (uint8_t)ah);
+  size_t aircraftSize = marqueeBytes((uint16_t)cw, (uint8_t)ch);
+  const String &hex = server.arg("plain");
+  if (hex.length() != (airlineSize + aircraftSize) * 2) {
+    server.send(400, "text/plain", "Bad marquee size");
+    return;
+  }
+
+  uint8_t *airlineBitmap = airlineSize ? (uint8_t *)malloc(airlineSize) : nullptr;
+  uint8_t *aircraftBitmap = aircraftSize ? (uint8_t *)malloc(aircraftSize) : nullptr;
+  if ((airlineSize && !airlineBitmap) || (aircraftSize && !aircraftBitmap)) {
+    free(airlineBitmap);
+    free(aircraftBitmap);
+    server.send(500, "text/plain", "Not enough memory for marquee");
+    return;
+  }
+
+  const char *h = hex.c_str();
+  if (airlineBitmap) decodeHexBytes(h, airlineBitmap, airlineSize);
+  if (aircraftBitmap) decodeHexBytes(h, aircraftBitmap, aircraftSize);
+
+  clearMarquees();
+  airlineMarquee.bitmap = airlineBitmap;
+  airlineMarquee.width = (uint16_t)aw;
+  airlineMarquee.top = (uint8_t)at;
+  airlineMarquee.height = (uint8_t)ah;
+  airlineMarquee.offset = 0;
+  aircraftMarquee.bitmap = aircraftBitmap;
+  aircraftMarquee.width = (uint16_t)cw;
+  aircraftMarquee.top = (uint8_t)ct;
+  aircraftMarquee.height = (uint8_t)ch;
+  aircraftMarquee.offset = 0;
+  marqueeActive = true;
+  mode = MODE_FRAME;
+  frameBlank = false;
+  lastMarqueeFrame = millis();
+  renderMarquees();
   server.send(200, "text/plain", "ok");
 }
 
@@ -221,6 +364,7 @@ void setup() {
   server.on("/status", handleStatus);
   server.on("/vol", handleVolume);
   server.on("/frame", HTTP_POST, handleFrame);
+  server.on("/marquee", HTTP_POST, handleMarquee);
   server.on("/", []() { server.send_P(200, "text/html", PAGE); });
   server.on("/do", handleCommand);
   server.on("/color", handleColor);
@@ -244,4 +388,5 @@ void setup() {
 void loop() {
   server.handleClient();
   ArduinoOTA.handle();
+  updateMarquees();
 }
