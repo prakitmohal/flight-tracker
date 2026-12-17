@@ -39,6 +39,7 @@ PREFIX_AIRLINES = {
     "ACA": "Air Canada",
     "AAY": "Allegiant Air",
     "ASA": "Alaska Airlines",
+    "BAW": "British Airways",
     "DAL": "Delta Air Lines",
     "FDX": "FedEx Express",
     "FDY": "Southern Airways Express",
