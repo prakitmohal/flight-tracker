@@ -40,4 +40,4 @@ Replace `UAL123` with the callsign shown in your ADS-B feed. The program looks f
 
 ## How much of this is vibe coded?
 
-A decent amount of it. I actually had the original JSON to flight info code hand written a few years ago but got stuck finding an API that would pull the flight data. The free API's are not perfect (I'd say 90% accurate) but are better than what existed a few years ago. That being said, I'm not having an AI just go write code without my involvement, I'm pretty heavy handed in what it's doing and I want to make sure I understand what's being generated.
+For what it's worth, I actually had the original JSON to flight info code hand written a few years ago but got stuck finding an API that would pull the actual route data. Turns out the code doesn't actually need one, I'm doing the same thing ADSB.im does, which is grab from https://github.com/vradarserver/standing-data 
