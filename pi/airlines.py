@@ -7,6 +7,7 @@ SINGLE = {
     "WSN": ("AAL", "AA"),   # Air Wisconsin
     "EDV": ("DAL", "DL"),   # Endeavor Air
     "QXE": ("ASA", "AS"),   # Horizon Air
+    "JZA": ("ACA", None),  # Jazz Aviation (Air Canada)
 }
 
 # Regionals that fly for several airlines: the brand comes from the aircraft's owner
