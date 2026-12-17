@@ -15,18 +15,18 @@ def font(size):
 def load_logo(flightNum, owner=None):
     code = airlines.logo_code(flightNum, owner).upper()
 
-    if len(code) != 3 or not code.isalpha():
-        return None
-
     try:
         names = sorted(os.listdir(LOGO_DIR))
     except OSError:
-        return None
+        names = []
 
-    for name in names:
-        stem, ext = os.path.splitext(name)
-        if stem.upper() != code:
-            continue
+    matches = [
+        name for name in names
+        if len(code) == 3 and code.isalpha()
+        and os.path.splitext(name)[0].upper() == code
+    ]
+
+    for name in matches + ["jet-emoji.png"]:
         try:
             logo = Image.open(os.path.join(LOGO_DIR, name)).convert("RGBA")
         except OSError:
