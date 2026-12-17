@@ -3,6 +3,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 from collections import namedtuple
 
 W, H = 128, 64
+LOGO_SIZE = 35
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 LOGO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "airline-logos")
 
@@ -15,18 +16,18 @@ def font(size):
 def load_logo(flightNum, owner=None):
     code = airlines.logo_code(flightNum, owner).upper()
 
-    if len(code) != 3 or not code.isalpha():
-        return None
-
     try:
         names = sorted(os.listdir(LOGO_DIR))
     except OSError:
-        return None
+        names = []
 
-    for name in names:
-        stem, ext = os.path.splitext(name)
-        if stem.upper() != code:
-            continue
+    matches = [
+        name for name in names
+        if len(code) == 3 and code.isalpha()
+        and os.path.splitext(name)[0].upper() == code
+    ]
+
+    for name in matches + ["jet-emoji.png"]:
         try:
             logo = Image.open(os.path.join(LOGO_DIR, name)).convert("RGBA")
         except OSError:
@@ -36,10 +37,10 @@ def load_logo(flightNum, owner=None):
         bg = Image.new("RGBA", logo.size, "black")
         logo = Image.alpha_composite(bg, logo).convert("RGB")
 
-        # scale to fit 32x32, keeping aspect ratio, then center on black
-        logo = ImageOps.contain(logo, (32, 32), Image.LANCZOS)
-        box = Image.new("RGB", (32, 32), "black")
-        box.paste(logo, ((32 - logo.width) // 2, (32 - logo.height) // 2))
+        # scale to fit the logo area, keeping aspect ratio, then center on black
+        logo = ImageOps.contain(logo, (LOGO_SIZE, LOGO_SIZE), Image.LANCZOS)
+        box = Image.new("RGB", (LOGO_SIZE, LOGO_SIZE), "black")
+        box.paste(logo, ((LOGO_SIZE - logo.width) // 2, (LOGO_SIZE - logo.height) // 2))
         return box
 
     return None
@@ -56,38 +57,55 @@ def fmt_alt(alt):
     # alt_baro can be the string "ground"
     return f"{alt:,} ft" if isinstance(alt, (int, float)) else str(alt)
 
+def fmt_heading(track):
+    directions = (
+        "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
+        "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW",
+    )
+    if not isinstance(track, (int, float)):
+        return ""
+    direction = directions[int((track % 360 + 11.25) // 22.5) % len(directions)]
+    return "\u2009".join(direction)
+
 def render(m):
     img = Image.new("RGB", (W, H), "black")
     d = ImageDraw.Draw(img)
     d.fontmode = "1"   # no antialiasing: crisper on an LED matrix
 
-    # Logo: top left, 32x32 with a 1px white border just outside it
+    # Logo: top left, with a 1px white border just outside it
     logo = load_logo(m.flightNum, m.airline)
     if logo:
-        d.rectangle((0, 0, 33, 33), outline="white")
+        d.rectangle((0, 0, LOGO_SIZE + 1, LOGO_SIZE + 1), outline="white")
         img.paste(logo, (1, 1))
 
-    # Lines 1-2: right of the logo (centers at y=8 and y=24)
-    tx = 38
+    # Lines 1-2: right of the logo
+    tx = LOGO_SIZE + 6
     text_w = 126 - tx
-    
-    flight = airlines.display_flight(m.flightNum, m.airline) 
-    d.text((tx, 8), flight,
+
+    flight = airlines.display_flight(m.flightNum, m.airline)
+    d.text((tx, 6), flight,
            font=fit_font(d, flight, text_w), fill="white", anchor="lm")
 
     alt = fmt_alt(m.altitude)
-    d.text((tx, 24), alt,
+    heading = fmt_heading(m.track)
+    if heading:
+        alt += f" {heading}"
+    d.text((tx, 19), alt,
            font=fit_font(d, alt, text_w), fill="white", anchor="lm")
 
-    # Line 3: route, centered (y=40)
+    # Lines 3-5: centered across the display
     if m.origin:
         route = f"{m.origin}->{m.destination}"
-        d.text((64, 40), route,
-               font=fit_font(d, route, 124), fill="white", anchor="mm")
+        d.text((tx, 32), route,
+               font=fit_font(d, route, text_w), fill="white", anchor="lm")
 
-    # Line 4: aircraft type, centered (y=56)
+    airline = airlines.display_airline(m.flightNum, m.airline)
+    if airline:
+        d.text((64, 45), airline,
+               font=fit_font(d, airline, 124), fill="white", anchor="mm")
+
     if m.aircraft:
-        d.text((64, 56), m.aircraft,
+        d.text((64, 58), m.aircraft,
                font=fit_font(d, m.aircraft, 124), fill="white", anchor="mm")
 
     return img
@@ -121,8 +139,9 @@ def notify(link, message):
 
     print(message)
 
-    if message.airline:
-        payload += message.airline + " "
+    airline = airlines.display_airline(message.flightNum, message.airline)
+    if airline:
+        payload += airline + " "
 
     payload += airlines.display_flight(message.flightNum, message.airline) + "\n"
 
@@ -168,8 +187,8 @@ ntfyUrl = s["ntfyUrl"] + k["ntfyEndpoint"]
 boardUrl = s["boardUrl"]
 
 myCoords = (lat,lon)
-Plane = namedtuple("Plane",["flightNum","distance","altitude","aircraft","airline","lat","lon"])
-Message = namedtuple("Message",["flightNum","altitude","airline","aircraft","origin","destination"])
+Plane = namedtuple("Plane",["flightNum","distance","altitude","aircraft","airline","lat","lon","track"])
+Message = namedtuple("Message",["flightNum","altitude","airline","aircraft","origin","destination","track"])
 
 # if a plane is within 1.5 nm I can hear it at my place (unless it's at 35k feet)
 minDistance = 1.5
@@ -214,7 +233,8 @@ if args.flight:
         raise SystemExit(1)
 
     origin, destination = routes.lookup_route(
-        callsign, aircraft_data["lat"], aircraft_data["lon"])
+        callsign, aircraft_data["lat"], aircraft_data["lon"],
+        aircraft_data.get("track"))
     message = Message(
         callsign,
         aircraft_data["alt_baro"],
@@ -222,6 +242,7 @@ if args.flight:
         aircraft_data.get("desc") or aircraft_data.get("t"),
         origin,
         destination,
+        aircraft_data.get("track"),
     )
     notify(ntfyUrl, message)
     raise SystemExit(0)
@@ -251,7 +272,9 @@ while(1):
             aircraft = data['aircraft'][x].get('desc') or data['aircraft'][x].get('t')
             airline = data['aircraft'][x].get('ownOp')
 
-            flightData.append(Plane(flightNum,distance,altitude,aircraft,airline,dataCoords[0],dataCoords[1]))
+            flightData.append(Plane(
+                flightNum, distance, altitude, aircraft, airline,
+                dataCoords[0], dataCoords[1], data['aircraft'][x].get('track')))
 
     # sort the list by distance
     if len(flightData) >= 1:
@@ -277,9 +300,12 @@ while(1):
 
             if flightNum:
                 origin, destination = routes.lookup_route(
-                    flightNum, flightData[0].lat, flightData[0].lon)
+                    flightNum, flightData[0].lat, flightData[0].lon,
+                    flightData[0].track)
                                     
-            payload.append(Message(flightNum,altitude,airline,aircraft,origin,destination))
+            payload.append(Message(
+                flightNum, altitude, airline, aircraft, origin, destination,
+                flightData[0].track))
             
             notify(ntfyUrl,payload[0])
 
