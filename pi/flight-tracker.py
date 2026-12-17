@@ -44,7 +44,7 @@ def load_logo(flightNum, owner=None):
 
     return None
 
-def fit_font(d, text, max_w, start=12, min_size=6):
+def fit_font(d, text, max_w, start=11, min_size=6):
     # largest font size (up to `start`) at which the text fits max_w pixels
     for size in range(start, min_size - 1, -1):
         f = font(size)
