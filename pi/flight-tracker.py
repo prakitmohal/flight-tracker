@@ -64,7 +64,8 @@ def fmt_heading(track):
     )
     if not isinstance(track, (int, float)):
         return ""
-    return directions[int((track % 360 + 11.25) // 22.5) % len(directions)]
+    direction = directions[int((track % 360 + 11.25) // 22.5) % len(directions)]
+    return "\u2009".join(direction)
 
 def render(m):
     img = Image.new("RGB", (W, H), "black")
@@ -98,9 +99,10 @@ def render(m):
         d.text((tx, 32), route,
                font=fit_font(d, route, text_w), fill="white", anchor="lm")
 
-    if m.airline:
-        d.text((64, 45), m.airline,
-               font=fit_font(d, m.airline, 124), fill="white", anchor="mm")
+    airline = airlines.display_airline(m.flightNum, m.airline)
+    if airline:
+        d.text((64, 45), airline,
+               font=fit_font(d, airline, 124), fill="white", anchor="mm")
 
     if m.aircraft:
         d.text((64, 58), m.aircraft,
@@ -137,8 +139,9 @@ def notify(link, message):
 
     print(message)
 
-    if message.airline:
-        payload += message.airline + " "
+    airline = airlines.display_airline(message.flightNum, message.airline)
+    if airline:
+        payload += airline + " "
 
     payload += airlines.display_flight(message.flightNum, message.airline) + "\n"
 

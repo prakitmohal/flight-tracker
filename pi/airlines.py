@@ -21,6 +21,34 @@ OWNER_BRANDS = [
     ("ALASKA",   "ASA", "AS"),
 ]
 
+# Common callsign prefixes override the aircraft owner's registered name.
+PREFIX_AIRLINES = {
+    "AAL": "American Airlines",
+    "ACA": "Air Canada",
+    "AAY": "Allegiant Air",
+    "ASA": "Alaska Airlines",
+    "DAL": "Delta Air Lines",
+    "FDX": "FedEx Express",
+    "FFT": "Frontier Airlines",
+    "JBU": "JetBlue Airways",
+    "JZA": "Air Canada",
+    "LBQ": "Quest Diagnostics",
+    "NKS": "Spirit Airlines",
+    "ROU": "Air Canada Rouge",
+    "SWA": "Southwest Airlines",
+    "UAL": "United Airlines",
+    "UPS": "UPS Airlines",
+    "WJA": "WestJet",
+}
+
+TICKET_AIRLINES = {
+    "AA": "American Airlines",
+    "AC": "Air Canada",
+    "AS": "Alaska Airlines",
+    "DL": "Delta Air Lines",
+    "UA": "United Airlines",
+}
+
 def brand(callsign, owner=None):
     """Returns (logo_code, ticket_code or None)."""
     prefix = callsign[:3].upper()
@@ -32,6 +60,16 @@ def brand(callsign, owner=None):
             if keyword in name:
                 return logo, ticket
     return prefix, None
+
+def display_airline(callsign, owner=None):
+    """Returns the known airline for a callsign, falling back to the aircraft owner."""
+    prefix = callsign[:3].upper()
+    if prefix in PREFIX_AIRLINES:
+        return PREFIX_AIRLINES[prefix]
+    _, ticket = brand(callsign, owner)
+    if ticket in TICKET_AIRLINES:
+        return TICKET_AIRLINES[ticket]
+    return owner or prefix
 
 def logo_code(callsign, owner=None):
     return brand(callsign, owner)[0]
