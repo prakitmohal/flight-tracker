@@ -67,25 +67,29 @@ def render(m):
         d.rectangle((0, 0, 33, 33), outline="white")
         img.paste(logo, (1, 1))
 
-    # Lines 1-2: right of the logo (centers at y=8 and y=24)
+    # Lines 1-3: right of the logo
     tx = 38
     text_w = 126 - tx
-    
-    flight = airlines.display_flight(m.flightNum, m.airline) 
-    d.text((tx, 8), flight,
+
+    if m.airline:
+        d.text((tx, 6), m.airline,
+               font=fit_font(d, m.airline, text_w), fill="white", anchor="lm")
+
+    flight = airlines.display_flight(m.flightNum, m.airline)
+    d.text((tx, 18), flight,
            font=fit_font(d, flight, text_w), fill="white", anchor="lm")
 
     alt = fmt_alt(m.altitude)
-    d.text((tx, 24), alt,
+    d.text((tx, 30), alt,
            font=fit_font(d, alt, text_w), fill="white", anchor="lm")
 
-    # Line 3: route, centered (y=40)
+    # Line 4: route, centered
     if m.origin:
         route = f"{m.origin}->{m.destination}"
-        d.text((64, 40), route,
+        d.text((64, 43), route,
                font=fit_font(d, route, 124), fill="white", anchor="mm")
 
-    # Line 4: aircraft type, centered (y=56)
+    # Line 5: aircraft type, centered
     if m.aircraft:
         d.text((64, 56), m.aircraft,
                font=fit_font(d, m.aircraft, 124), fill="white", anchor="mm")
