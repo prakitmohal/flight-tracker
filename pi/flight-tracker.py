@@ -1,4 +1,4 @@
-import os, requests, json, time, geopy.distance, sys, base64, datetime, re, configparser, routes, airlines
+import os, requests, json, time, geopy.distance, argparse, base64, datetime, re, configparser, routes, airlines
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from collections import namedtuple
 
@@ -174,25 +174,57 @@ Message = namedtuple("Message",["flightNum","altitude","airline","aircraft","ori
 # if a plane is within 1.5 nm I can hear it at my place (unless it's at 35k feet)
 minDistance = 1.5
 
-
-# calling this code with test puts in a test aircraft
-if "--test1" in sys.argv:
-    i = sys.argv.index("--test1")
-    callsign = sys.argv[i + 1] if len(sys.argv) > i + 1 else "UAL123"
-    m = Message(callsign, 35000, "United", "Boeing 737", "JFK", "LAX")
-    notify(ntfyUrl, m)
-    
-    time.sleep(10)
-    blank_screen() 
-    
-    sys.exit()
+parser = argparse.ArgumentParser()
+parser.add_argument("--flight", metavar="CALLSIGN",
+                    help="look up a callsign in the current ADS-B feed and display it once")
+parser.add_argument("--test2", action="store_true", help=argparse.SUPPRESS)
+args = parser.parse_args()
 
 # Calling this code just grabs info for the nearest plane each time
-if "--test2" in sys.argv:
+if args.test2:
     minDistance = 1000
 
 
 routes.init()
+
+if args.flight:
+    try:
+        response = requests.get(feederUrl, timeout=10)
+        response.raise_for_status()
+        data = response.json()
+    except (requests.RequestException, ValueError) as e:
+        print("Could not read aircraft feeder:", e)
+        raise SystemExit(1)
+
+    callsign = args.flight.strip().upper()
+    if not callsign:
+        parser.error("--flight requires a non-empty callsign")
+
+    aircraft_data = next(
+        (plane for plane in data.get("aircraft", [])
+         if (plane.get("flight") or "").strip().upper() == callsign),
+        None,
+    )
+
+    if aircraft_data is None:
+        print(f"{callsign} was not found in the current ADS-B feed.")
+        raise SystemExit(1)
+    if any(aircraft_data.get(key) is None for key in ("lat", "lon", "alt_baro")):
+        print(f"{callsign} is in the feed but is missing position or altitude data.")
+        raise SystemExit(1)
+
+    origin, destination = routes.lookup_route(
+        callsign, aircraft_data["lat"], aircraft_data["lon"])
+    message = Message(
+        callsign,
+        aircraft_data["alt_baro"],
+        aircraft_data.get("ownOp"),
+        aircraft_data.get("desc") or aircraft_data.get("t"),
+        origin,
+        destination,
+    )
+    notify(ntfyUrl, message)
+    raise SystemExit(0)
 
 while(1):
    
@@ -216,7 +248,7 @@ while(1):
             distance = round(geopy.distance.distance(myCoords,dataCoords).nm,1)
 
             altitude = data['aircraft'][x]['alt_baro']
-            aircraft = data['aircraft'][x].get('desc')
+            aircraft = data['aircraft'][x].get('desc') or data['aircraft'][x].get('t')
             airline = data['aircraft'][x].get('ownOp')
 
             flightData.append(Plane(flightNum,distance,altitude,aircraft,airline,dataCoords[0],dataCoords[1]))
