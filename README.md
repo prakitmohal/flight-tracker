@@ -36,6 +36,24 @@ python3 flight-tracker.py --flight UAL123
 
 Replace `UAL123` with the callsign shown in your ADS-B feed. The program looks for that callsign in the current local feed and displays its available details on the matrix once. The aircraft must be visible to your receiver at the time you run the command; this does not search for flights outside your receiver's coverage.
 
+## Blank the display
+
+From the `pi` directory, send a blank frame to the matrix and exit:
+
+```bash
+python3 flight-tracker.py --blank
+```
+
+## Scan a wider area
+
+From the `pi` directory, expand the detection range from 1.5 to 1000 nautical miles:
+
+```bash
+python3 flight-tracker.py --all
+```
+
+The script still displays the nearest aircraft; this option lets you test with aircraft farther away.
+
 # FAQs
 
 ## How much of this is vibe coded?
