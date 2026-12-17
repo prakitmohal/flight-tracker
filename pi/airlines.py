@@ -1,17 +1,29 @@
+# this is maddening
+# AA owns Envoy, PSA, Piedmont
+# DL owns Endeavor
+# AS owns Horizon
+
+# AA uses Republic and SkyWest
+# DL uses Republic and SkyWest
+# UA uses CommuteAir, GoJet, Mesa (which is owned by Republic WTF?), Republic, and SkyWest
+# AS uses SkyWest
+
 # Regionals that fly for exactly one mainline airline.
 # callsign prefix -> (logo file code, ticket code shown on the board)
 SINGLE = {
-    "JIA": ("AAL", "AA"),   # PSA Airlines
-    "PDT": ("AAL", "AA"),   # Piedmont
-    "ENY": ("AAL", "AA"),   # Envoy
-    "WSN": ("AAL", "AA"),   # Air Wisconsin
-    "EDV": ("DAL", "DL"),   # Endeavor Air
-    "QXE": ("ASA", "AS"),   # Horizon Air
+    "JIA": ("AAL", "AA"),   # PSA Airlines - owned by AA
+    "PDT": ("AAL", "AA"),   # Piedmont - owned by AA
+    "ENY": ("AAL", "AA"),   # Envoy - owned by AA
+    "EDV": ("DAL", "DL"),   # Endeavor Air - owned by DL
+    "QXE": ("ASA", "AS"),   # Horizon Air - owned by AS
+    "UCA": ("UCA", "UA"),   # CommuteAir - Exclusive to UA
+    "GJS": ("GJS", "UA"),   # GoJet - Exclusive to UA
+    "ASH": ("ASH", "UA"),   # Mesa - Exclusive to UA
     "JZA": ("ACA", None),  # Jazz Aviation (Air Canada)
 }
 
 # Regionals that fly for several airlines: the brand comes from the aircraft's owner
-MULTI = {"RPA", "SKW", "GJS", "ASH"}   # Republic, SkyWest, GoJet, Mesa
+MULTI = {"RPA", "SKW"}   # Republic, SkyWest
 
 # keyword in the owner name -> (logo file code, ticket code)
 OWNER_BRANDS = [
@@ -29,11 +41,11 @@ PREFIX_AIRLINES = {
     "ASA": "Alaska Airlines",
     "DAL": "Delta Air Lines",
     "FDX": "FedEx Express",
+    "FDY": "Southern Airways Express",
     "FFT": "Frontier Airlines",
     "JBU": "JetBlue Airways",
     "JZA": "Air Canada",
     "LBQ": "Quest Diagnostics",
-    "NKS": "Spirit Airlines",
     "ROU": "Air Canada Rouge",
     "SWA": "Southwest Airlines",
     "UAL": "United Airlines",
