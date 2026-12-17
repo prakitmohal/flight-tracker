@@ -61,6 +61,10 @@ TICKET_AIRLINES = {
     "UA": "United Airlines",
 }
 
+OWNER_DISPLAY_NAME_PREFIXES = {
+    "CENTER FOR EMERGENCY MEDICINE OF WESTERN PA": "STAT MedEvac",
+}
+
 def brand(callsign, owner=None):
     """Returns (logo_code, ticket_code or None)."""
     prefix = callsign[:3].upper()
@@ -81,7 +85,12 @@ def display_airline(callsign, owner=None):
     _, ticket = brand(callsign, owner)
     if ticket in TICKET_AIRLINES:
         return TICKET_AIRLINES[ticket]
-    return owner or prefix
+    owner_name = (owner or "").strip()
+    owner_name_upper = owner_name.upper()
+    for name_prefix, display_name in OWNER_DISPLAY_NAME_PREFIXES.items():
+        if owner_name_upper.startswith(name_prefix):
+            return display_name
+    return owner_name or prefix
 
 def logo_code(callsign, owner=None):
     return brand(callsign, owner)[0]

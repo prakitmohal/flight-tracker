@@ -1,4 +1,4 @@
-import os, requests, json, time, geopy.distance, argparse, base64, datetime, re, configparser, routes, airlines
+import os, requests, json, time, geopy.distance, argparse, base64, datetime, re, configparser, routes, airlines, aircraft_names
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from collections import namedtuple
 
@@ -104,9 +104,10 @@ def render(m):
         d.text((64, 45), airline,
                font=fit_font(d, airline, 124), fill="white", anchor="mm")
 
-    if m.aircraft:
-        d.text((64, 58), m.aircraft,
-               font=fit_font(d, m.aircraft, 124), fill="white", anchor="mm")
+    aircraft = aircraft_names.display_name(m.aircraft)
+    if aircraft:
+        d.text((64, 58), aircraft,
+               font=fit_font(d, aircraft, 124), fill="white", anchor="mm")
 
     return img
 
@@ -145,8 +146,9 @@ def notify(link, message):
 
     payload += airlines.display_flight(message.flightNum, message.airline) + "\n"
 
-    if message.aircraft:
-        payload += message.aircraft + "\n"
+    aircraft = aircraft_names.display_name(message.aircraft)
+    if aircraft:
+        payload += aircraft + "\n"
 
     if message.origin:
         payload += message.origin + "->" + message.destination + "\n"
@@ -205,6 +207,7 @@ if args.test2:
 
 
 routes.init()
+blank_screen()
 
 if args.flight:
     try:
