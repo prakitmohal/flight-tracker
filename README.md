@@ -26,34 +26,6 @@ Power Supply: You need a Raspberry Pi 5 compatible power supply (5.1V / 5A, ofte
 
 I know that Pimoroni and Adafruit sell similar components, but everything was out of stock when I ordered, hence me going this route. They're more expensive but you don't have to play the "will this combo work" guessing game nor wait for overseas shipping.
 
-## Test a specific flight
-
-From the `pi` directory, run:
-
-```bash
-python3 flight-tracker.py --flight UAL123
-```
-
-Replace `UAL123` with the callsign shown in your ADS-B feed. The program looks for that callsign in the current local feed and displays its available details on the matrix once. The aircraft must be visible to your receiver at the time you run the command; this does not search for flights outside your receiver's coverage.
-
-## Blank the display
-
-From the `pi` directory, send a blank frame to the matrix and exit:
-
-```bash
-python3 flight-tracker.py --blank
-```
-
-## Scan a wider area
-
-From the `pi` directory, expand the detection range from 1.5 to 1000 nautical miles:
-
-```bash
-python3 flight-tracker.py --all
-```
-
-The script still displays the nearest aircraft; this option lets you test with aircraft farther away.
-
 # FAQs
 
 ## How much of this is vibe coded?
