@@ -18,7 +18,7 @@ const bool  FLIP_180 = true;   // the way my cables are, it's easier to mount th
 #define PANEL_H     64
 #define PANEL_CHAIN 1
 #define TOTAL_W     (PANEL_W * PANEL_CHAIN)
-#define NAME_TOP    39
+#define NAME_TOP    38
 #define NAME_H      (PANEL_H - NAME_TOP)
 #define MAX_MARQUEE_WIDTH 4096
 #define MARQUEE_INTERVAL_MS (1000 / 20) // number of pixels/second. lower the demonimator to make it slower
