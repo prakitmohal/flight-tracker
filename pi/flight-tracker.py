@@ -7,6 +7,8 @@ LOGO_SIZE = 35
 NAME_FONT_SIZE = 12
 NAME_WIDTH = 124
 NAME_SCROLL_GAP = 24
+AIRLINE_Y = 43
+AIRCRAFT_Y = 55
 ALT_HEADING_GAP = 2
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
 LOGO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "airline-logos")
@@ -67,7 +69,7 @@ def fit_font_pair(d, first, second, gap, max_w, start=12, min_size=6):
 
 def fmt_alt(alt):
     # alt_baro can be the string "ground"
-    return f"{alt:,}ft" if isinstance(alt, (int, float)) else str(alt)
+    return f"{alt:}ft" if isinstance(alt, (int, float)) else str(alt)
 
 def fmt_heading(track):
     directions = (
@@ -120,17 +122,17 @@ def render(m):
 
     # Lines 3-5: centered across the display
     if m.origin:
-        route = f"{m.origin}->{m.destination}"
+        route = f"{m.origin}—{m.destination}"
         d.text((tx, 32), route,
                font=fit_font(d, route, text_w), fill="white", anchor="lm")
 
     airline = airlines.display_airline(m.flightNum, m.airline, m.registration)
     if airline:
-        draw_name(d, airline, 45)
+        draw_name(d, airline, AIRLINE_Y)
 
     aircraft = aircraft_names.display_name(m.aircraft)
     if aircraft:
-        draw_name(d, aircraft, 58)
+        draw_name(d, aircraft, AIRCRAFT_Y)
 
     return img
 
@@ -171,8 +173,8 @@ def marquee_mask(text, y):
 def send_marquee(m):
     airline = airlines.display_airline(m.flightNum, m.airline, m.registration)
     aircraft = aircraft_names.display_name(m.aircraft)
-    airline_mask = marquee_mask(airline, 45) if airline else None
-    aircraft_mask = marquee_mask(aircraft, 58) if aircraft else None
+    airline_mask = marquee_mask(airline, AIRLINE_Y) if airline else None
+    aircraft_mask = marquee_mask(aircraft, AIRCRAFT_Y) if aircraft else None
 
     payload = bytearray()
     for mask in (airline_mask, aircraft_mask):

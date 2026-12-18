@@ -1,4 +1,5 @@
 AIRCRAFT_NAME_PREFIXES = {
+    "AIRBUS HELICOPTERS ": "",
     "BOMBARDIER Regional Jet ": "",
 }
 
