@@ -18,8 +18,8 @@ def font(size):
     except OSError:
         return ImageFont.load_default()
 
-def load_logo(flightNum):
-    code = airlines.logo_code(flightNum).upper()
+def load_logo(flightNum, registration=None):
+    code = airlines.logo_code(flightNum, registration).upper()
 
     try:
         names = sorted(os.listdir(LOGO_DIR))
@@ -94,7 +94,7 @@ def render(m):
     d.fontmode = "1"   # no antialiasing: crisper on an LED matrix
 
     # Logo: top left, with a 1px white border just outside it
-    logo = load_logo(m.flightNum)
+    logo = load_logo(m.flightNum, m.registration)
     if logo:
         d.rectangle((0, 0, LOGO_SIZE + 1, LOGO_SIZE + 1), outline="white")
         img.paste(logo, (1, 1))
@@ -103,7 +103,7 @@ def render(m):
     tx = LOGO_SIZE + 6
     text_w = 126 - tx
 
-    flight = airlines.display_flight(m.flightNum)
+    flight = airlines.display_flight(m.flightNum, m.registration)
     d.text((tx, 6), flight,
            font=fit_font(d, flight, text_w), fill="white", anchor="lm")
 
@@ -124,7 +124,7 @@ def render(m):
         d.text((tx, 32), route,
                font=fit_font(d, route, text_w), fill="white", anchor="lm")
 
-    airline = airlines.display_airline(m.flightNum, m.airline)
+    airline = airlines.display_airline(m.flightNum, m.airline, m.registration)
     if airline:
         draw_name(d, airline, 45)
 
@@ -169,7 +169,7 @@ def marquee_mask(text, y):
 
 
 def send_marquee(m):
-    airline = airlines.display_airline(m.flightNum, m.airline)
+    airline = airlines.display_airline(m.flightNum, m.airline, m.registration)
     aircraft = aircraft_names.display_name(m.aircraft)
     airline_mask = marquee_mask(airline, 45) if airline else None
     aircraft_mask = marquee_mask(aircraft, 58) if aircraft else None
@@ -191,7 +191,7 @@ def send_marquee(m):
 
 
 def show_message(m, duration):
-    airline = airlines.display_airline(m.flightNum, m.airline)
+    airline = airlines.display_airline(m.flightNum, m.airline, m.registration)
     aircraft = aircraft_names.display_name(m.aircraft)
     names = [name for name in (airline, aircraft) if name]
     scroll = any(font(NAME_FONT_SIZE).getlength(name) > NAME_WIDTH for name in names)
@@ -241,11 +241,13 @@ def notify(link, message, display_duration=0):
 
     print(message)
 
-    airline = airlines.display_airline(message.flightNum, message.airline)
+    airline = airlines.display_airline(
+        message.flightNum, message.airline, message.registration)
     if airline:
         payload += airline + " "
 
-    payload += airlines.display_flight(message.flightNum) + "\n"
+    payload += airlines.display_flight(
+        message.flightNum, message.registration) + "\n"
 
     aircraft = aircraft_names.display_name(message.aircraft)
     if aircraft:
@@ -293,8 +295,8 @@ ntfyUrl = s["ntfyUrl"] + k["ntfyEndpoint"]
 boardUrl = s["boardUrl"]
 
 myCoords = (lat,lon)
-Plane = namedtuple("Plane",["flightNum","distance","altitude","aircraft","airline","lat","lon","track"])
-Message = namedtuple("Message",["flightNum","altitude","airline","aircraft","origin","destination","track"])
+Plane = namedtuple("Plane",["flightNum","distance","altitude","aircraft","airline","lat","lon","track","registration"])
+Message = namedtuple("Message",["flightNum","altitude","airline","aircraft","origin","destination","track","registration"])
 
 # if a plane is within 1.5 nm I can hear it at my place (unless it's at 35k feet)
 minDistance = 1.5
@@ -360,6 +362,7 @@ if args.flight:
         origin,
         destination,
         aircraft_data.get("track"),
+        aircraft_data.get("r"),
     )
     notify(ntfyUrl, message, display_duration=30)
     raise SystemExit(0)
@@ -391,7 +394,8 @@ while(1):
 
             flightData.append(Plane(
                 flightNum, distance, altitude, aircraft, airline,
-                dataCoords[0], dataCoords[1], data['aircraft'][x].get('track')))
+                dataCoords[0], dataCoords[1], data['aircraft'][x].get('track'),
+                data['aircraft'][x].get('r')))
 
     # sort the list by distance
     if len(flightData) >= 1:
@@ -422,7 +426,7 @@ while(1):
                                     
             payload.append(Message(
                 flightNum, altitude, airline, aircraft, origin, destination,
-                flightData[0].track))
+                flightData[0].track, flightData[0].registration))
             
             notify(ntfyUrl, payload[0], display_duration=60)
 
