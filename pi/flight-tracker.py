@@ -7,7 +7,8 @@ LOGO_SIZE = 35
 NAME_FONT_SIZE = 12
 NAME_WIDTH = 124
 NAME_SCROLL_GAP = 24
-FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+ALT_HEADING_GAP = 2
+FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
 LOGO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "airline-logos")
 BOARD_SESSION = requests.Session()
 
@@ -57,9 +58,16 @@ def fit_font(d, text, max_w, start=12, min_size=6):
             return f
     return font(min_size)
 
+def fit_font_pair(d, first, second, gap, max_w, start=12, min_size=6):
+    for size in range(start, min_size - 1, -1):
+        f = font(size)
+        if d.textlength(first, font=f) + gap + d.textlength(second, font=f) <= max_w:
+            return f
+    return font(min_size)
+
 def fmt_alt(alt):
     # alt_baro can be the string "ground"
-    return f"{alt:,} ft" if isinstance(alt, (int, float)) else str(alt)
+    return f"{alt:,}ft" if isinstance(alt, (int, float)) else str(alt)
 
 def fmt_heading(track):
     directions = (
@@ -69,7 +77,7 @@ def fmt_heading(track):
     if not isinstance(track, (int, float)):
         return ""
     direction = directions[int((track % 360 + 11.25) // 22.5) % len(directions)]
-    return "\u2009".join(direction)
+    return direction
 
 def draw_name(d, text, y):
     f = font(NAME_FONT_SIZE)
@@ -102,9 +110,13 @@ def render(m):
     alt = fmt_alt(m.altitude)
     heading = fmt_heading(m.track)
     if heading:
-        alt += f" {heading}"
-    d.text((tx, 19), alt,
-           font=fit_font(d, alt, text_w), fill="white", anchor="lm")
+        line_font = fit_font_pair(d, alt, heading, ALT_HEADING_GAP, text_w)
+        d.text((tx, 19), alt, font=line_font, fill="white", anchor="lm")
+        heading_x = round(tx + d.textlength(alt, font=line_font) + ALT_HEADING_GAP)
+        d.text((heading_x, 19), heading, font=line_font, fill="white", anchor="lm")
+    else:
+        d.text((tx, 19), alt,
+               font=fit_font(d, alt, text_w), fill="white", anchor="lm")
 
     # Lines 3-5: centered across the display
     if m.origin:
