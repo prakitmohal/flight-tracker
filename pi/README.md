@@ -42,6 +42,18 @@ python3 flight-tracker.py --all
 
 Fill out that folder with airline logos using their 3 digit code (AAL.png) so that the right airline logo appears. There are a few ways to do this. You can mass download a bunch of logos here: https://learn.adafruit.com/matrixportal-s3-flight-proximity-tracker/preparing-airline-logos (also an inspiration for this project), but this takes forever and keeps crashing 1/4 of the way through. If a logo can't be found one of the generic ones appear.
 
-# What's with the republic.example.csv
+## Registration list
 
-Right, so Republic and SkyWest operate on behalf of MULTIPLE US Carriers, so if you want to get them properly you need a list that maps their registration to their airline. I am serious.
+`reglist.example.csv` documents the format for registration-specific airline
+mappings. It is a template, not loaded by the program; runtime lookups read
+`reglist.csv`. Add custom mappings to `reglist.csv` using these columns:
+
+- `reg`: aircraft registration.
+- `operator`: operator callsign prefix, such as `RPA` or `SKW`.
+- `brand`: carrier code for the flight's brand, such as `AAL`, `DAL`, `UAL`, or `ASA`.
+- `override`: optional custom airline name to display.
+- `logo_key`: optional logo filename stem, without the `.png` extension.
+
+The operator and brand fields resolve regional flights where carriers such as
+Republic and SkyWest operate flights for multiple airlines. Override and Logo Key are for when you get a bunch of planes that don't have IACO/IATA info. Blank fields are
+allowed when they are not needed.

@@ -4,14 +4,14 @@ from collections import namedtuple
 from functools import lru_cache
 from pathlib import Path
 
-W, H = 128, 64
-REFRESH_INTERVAL_SECONDS = 5
+##########################################################
+# User Configurable Settings
+
 # Proximity limit for normal display and alerts; --all only bypasses display filtering.
 ALERT_DISTANCE_NM = 1.5
-LOGO_SIZE = 35
-NAME_FONT_SIZE = 12
-NAME_WIDTH = 124
-NAME_SCROLL_GAP = 24
+
+# How often to refresh the display, in seconds.
+REFRESH_INTERVAL_SECONDS = 5
 
 # Row positions on the 128x64 display. Change these to move a line vertically.
 FLIGHT_NUMBER_Y = 6
@@ -19,6 +19,17 @@ ALTITUDE_HEADING_Y = 19
 ROUTE_Y = 31
 AIRLINE_Y = 43
 AIRCRAFT_Y = 56
+
+############################################################
+
+W, H = 128, 64
+FEEDER_DATA_PATH = "/data/aircraft.json"
+BOARD_URL = "http://flight-tracker.local/frame"
+LOGO_SIZE = 35
+NAME_FONT_SIZE = 12
+NAME_WIDTH = 124
+NAME_SCROLL_GAP = 24
+
 DYNAMIC_TEXT_X = LOGO_SIZE + 3
 ROUTE_REGION_BOTTOM = ROUTE_Y + 7
 
@@ -316,42 +327,11 @@ def play_chime():
     except requests.RequestException as e:
         print("Chime failed:", e)
 
-# notification sent
-def notify(link, message, display_duration=0):
-
-    payload = ""
-
+def display_flight_once(message, display_duration=0):
     print(message)
 
-    airline = airlines.display_airline(
-        message.flightNum, message.airline, message.registration)
-    if airline:
-        payload += airline + " "
-
-    payload += airlines.display_flight(
-        message.flightNum, message.registration) + "\n"
-
-    aircraft = aircraft_names.display_name(message.aircraft)
-    if aircraft:
-        payload += aircraft + "\n"
-
-    if message.origin:
-        payload += message.origin + "->" + message.destination + "\n"
-
-    payload += "Altitude: " + str(message.altitude) + " ft"
-
-    print(payload)
-
-    # existing notification
-    # turn on if you want to notify NTFY
-    #try:
-    #    requests.post(link, payload, timeout=10)
-    #except requests.RequestException as e:
-    #    print("Notification failed:", e)
-
-    # play chime and draw it on the LED board
     play_chime()
-    
+
     try:
         if display_duration:
             show_message(message, display_duration)
@@ -361,20 +341,14 @@ def notify(link, message, display_duration=0):
         print("Board update failed:", e)
 
 
-# read config file
-config = configparser.ConfigParser()
-config.read("config.ini")
-s = config["settings"]
+key_config = configparser.ConfigParser()
+key_config.read("keys.ini")
+k = key_config["settings"]
 
-key = configparser.ConfigParser()
-config.read("keys.ini")
-k = config["settings"]
-
-feederUrl = "http://" + k["localIp"] + s["feederUrl"]
+feederUrl = "http://" + k["localIp"] + FEEDER_DATA_PATH
 lat = float(k["lat"])
 lon = float(k["lon"])
-ntfyUrl = s["ntfyUrl"] + k["ntfyEndpoint"]
-boardUrl = s["boardUrl"]
+boardUrl = BOARD_URL
 
 myCoords = (lat,lon)
 Plane = namedtuple("Plane",["flightNum","distance","altitude","aircraft","airline","lat","lon","track","registration"])
@@ -450,7 +424,7 @@ if args.flight:
         aircraft_data.get("r"),
         distance,
     )
-    notify(ntfyUrl, message, display_duration=30)
+    display_flight_once(message, display_duration=30)
     raise SystemExit(0)
 
 displayed_flight_key = None

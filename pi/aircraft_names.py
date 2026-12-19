@@ -5,6 +5,7 @@ AIRCRAFT_NAMES_TO_STRIP = [
     "(long wing)",
     "BOEING",
     "AIRBUS ",
+    "BOMBARDIER ",
 ]
 
 AIRCRAFT_NAMES = AIRCRAFT_NAMES_TO_STRIP
