@@ -39,6 +39,7 @@ uint16_t fillColor = 0x07E0;            // green (RGB565)
 uint16_t imgBuf[IMG_W * IMG_H];
 bool hasImage = false;
 bool frameBlank = false;   // true when the last Pi frame was all black
+bool alertBorderActive = false;
 
 struct MarqueeMask {
   uint8_t *bitmap;
@@ -57,6 +58,20 @@ void applyPower() {
   display->setBrightness8(isOn ? level : 0);
 }
 
+void drawAlertBorder() {
+  if (!alertBorderActive) return;
+
+  uint16_t red = display->color565(255, 0, 0);
+  for (int x = 0; x < TOTAL_W; x++) {
+    display->drawPixel(x, 0, red);
+    display->drawPixel(x, PANEL_H - 1, red);
+  }
+  for (int y = 1; y < PANEL_H - 1; y++) {
+    display->drawPixel(0, y, red);
+    display->drawPixel(TOTAL_W - 1, y, red);
+  }
+}
+
 // Copy a canvas region to the panel, rotated 180 if needed
 void presentRegion(int x0, int y0, int w, int h) {
   uint16_t *buf = canvas.getBuffer();
@@ -67,6 +82,7 @@ void presentRegion(int x0, int y0, int w, int h) {
       else          display->drawPixel(x, y, c);
     }
   }
+  drawAlertBorder();
 }
 
 void present() {
@@ -208,6 +224,21 @@ void handleCommand() {
   else if (c == "clear") { clearMarquees(); mode = MODE_BLANK; saveState(); drawScreen(); }
   else if (c == "chime") { requestChime(); }
 
+  server.send(200, "text/plain", "ok");
+}
+
+void handleAlertBorder() {
+  bool active = server.arg("active") == "1";
+  if (active != alertBorderActive) {
+    alertBorderActive = active;
+    if (active) {
+      frameBlank = false;
+      drawAlertBorder();
+      requestChime();
+    } else {
+      present();
+    }
+  }
   server.send(200, "text/plain", "ok");
 }
 
@@ -408,6 +439,7 @@ void setup() {
   MDNS.begin(HOSTNAME);
 
   server.on("/status", handleStatus);
+  server.on("/alert", handleAlertBorder);
   server.on("/vol", handleVolume);
   server.on("/frame", HTTP_POST, handleFrame);
   server.on("/region", HTTP_POST, handleRegion);

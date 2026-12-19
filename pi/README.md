@@ -24,15 +24,18 @@ From the `pi` directory, send a blank frame to the matrix and exit:
 python3 flight-tracker.py --blank
 ```
 
-## Scan a wider area
+## Display the nearest aircraft
 
-From the `pi` directory, expand the detection range from 1.5 to 1000 nautical miles:
+By default, the board displays aircraft only when one is within 1.5 nautical miles.
+The red border and chime activate at the same distance.
+
+Use `--all` to always display the closest aircraft, regardless of distance. The
+red border and chime still activate only when an aircraft is within 1.5 nautical
+miles:
 
 ```bash
 python3 flight-tracker.py --all
 ```
-
-The script still displays the nearest aircraft; this option lets you test with aircraft farther away.
 
 
 # what should I put in the airline-logos folder
