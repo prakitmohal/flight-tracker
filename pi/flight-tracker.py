@@ -6,6 +6,8 @@ from pathlib import Path
 
 W, H = 128, 64
 REFRESH_INTERVAL_SECONDS = 5
+# Proximity limit for normal display and alerts; --all only bypasses display filtering.
+ALERT_DISTANCE_NM = 1.5
 LOGO_SIZE = 35
 NAME_FONT_SIZE = 12
 NAME_WIDTH = 124
@@ -293,6 +295,13 @@ def send_region(img, box):
     PERFORMANCE_TIMINGS["region_post"] = time.monotonic() - started
 
 
+def set_alert_border(active):
+    url = boardUrl.replace("/frame", "/alert")
+    BOARD_SESSION.get(
+        url, params={"active": "1" if active else "0"}, timeout=5
+    ).raise_for_status()
+
+
 def blank_screen():
     try:
         send_frame(Image.new("RGB", (W, H), "black"))
@@ -379,9 +388,6 @@ def flight_key(plane):
     )
 
 
-# if a plane is within 1.5 nm I can hear it at my place (unless it's at 35k feet)
-minDistance = 1.5
-
 parser = argparse.ArgumentParser()
 display_mode = parser.add_mutually_exclusive_group()
 display_mode.add_argument("--flight", metavar="CALLSIGN",
@@ -389,7 +395,8 @@ display_mode.add_argument("--flight", metavar="CALLSIGN",
 display_mode.add_argument("--blank", action="store_true",
                           help="blank the LED display and exit")
 parser.add_argument("--all", action="store_true",
-                    help="expand the detection range to 1000 nautical miles")
+                    help="always display the closest aircraft, regardless of "
+                         "distance")
 args = parser.parse_args()
 
 if args.blank:
@@ -397,11 +404,6 @@ if args.blank:
         print("Board blanked.")
         raise SystemExit(0)
     raise SystemExit(1)
-
-# Calling this code just grabs info for the nearest plane each time
-if args.all:
-    minDistance = 1000
-
 
 routes.init()
 blank_screen()
@@ -452,8 +454,8 @@ if args.flight:
     raise SystemExit(0)
 
 displayed_flight_key = None
-displayed_distance = None
 last_display_signature = None
+alert_active = None
 
 while(1):
     iteration_started = time.monotonic()
@@ -466,6 +468,7 @@ while(1):
         "marquee_post": 0.0,
         "region_encode": 0.0,
         "region_post": 0.0,
+        "alert_post": 0.0,
     })
 
     # Clear Screen and Data
@@ -499,43 +502,50 @@ while(1):
                 data['aircraft'][x].get('r')))
 
     selected_plane = None
-    restart_marquee = False
+    closest = min(flightData, key=lambda plane: plane.distance, default=None)
+    nearby = closest is not None and closest.distance <= ALERT_DISTANCE_NM
 
-    # sort the list by distance
-    if len(flightData) >= 1:
-        closest = min(flightData, key=lambda p: p.distance)
+    displayed_plane = next(
+        (plane for plane in flightData
+         if flight_key(plane) == displayed_flight_key),
+        None,
+    ) if displayed_flight_key is not None else None
 
-        displayed_plane = None
-        if displayed_flight_key is not None:
-            displayed_plane = next(
-                (plane for plane in flightData
-                 if flight_key(plane) == displayed_flight_key),
-                None,
-            )
-            if displayed_plane is not None:
-                displayed_distance = displayed_plane.distance
-        
+    if closest is not None:
         # print a timestamp to see when it last ran
         print(datetime.datetime.fromtimestamp(data['now']).strftime('%Y-%m-%d %I:%M:%S %p\n'))
         print(closest)
 
-        closest_key = flight_key(closest)
-        if closest.distance < minDistance:
-            is_new_closer_flight = (
-                closest_key != displayed_flight_key
-                and (
-                    displayed_distance is None
-                    or closest.distance < displayed_distance
-                )
+        if args.all:
+            selected_plane = closest
+        elif nearby:
+            displayed_is_nearby = (
+                displayed_plane is not None
+                and displayed_plane.distance <= ALERT_DISTANCE_NM
             )
-            if displayed_flight_key is None or is_new_closer_flight:
-                selected_plane = closest
-                restart_marquee = True
+            selected_plane = (
+                displayed_plane
+                if displayed_is_nearby
+                and displayed_plane.distance <= closest.distance
+                else closest
+            )
 
-        if selected_plane is None and displayed_plane is not None:
-            selected_plane = displayed_plane
+    restart_marquee = (
+        selected_plane is not None
+        and flight_key(selected_plane) != displayed_flight_key
+    )
 
     scan_seconds = time.monotonic() - scan_started
+    alert_started = time.monotonic()
+    if nearby != alert_active:
+        try:
+            set_alert_border(nearby)
+        except requests.RequestException as e:
+            print("Board proximity alert failed:", e)
+        else:
+            alert_active = nearby
+    PERFORMANCE_TIMINGS["alert_post"] = time.monotonic() - alert_started
+
     display_started = time.monotonic()
     if selected_plane is not None:
         flightNum = selected_plane.flightNum
@@ -595,7 +605,9 @@ while(1):
                             ),
                         )
                 last_display_signature = signature
-        displayed_distance = selected_plane.distance
+    elif last_display_signature is not None and blank_screen():
+        displayed_flight_key = None
+        last_display_signature = None
 
     display_seconds = time.monotonic() - display_started
     iteration_seconds = time.monotonic() - iteration_started
@@ -610,6 +622,7 @@ while(1):
             f"frame POST {PERFORMANCE_TIMINGS['board_post']:.2f}s, "
             f"marquee POST {PERFORMANCE_TIMINGS['marquee_post']:.2f}s, "
             f"region encode {PERFORMANCE_TIMINGS['region_encode']:.2f}s, "
-            f"region POST {PERFORMANCE_TIMINGS['region_post']:.2f}s)")
+            f"region POST {PERFORMANCE_TIMINGS['region_post']:.2f}s, "
+            f"alert GET {PERFORMANCE_TIMINGS['alert_post']:.2f}s)")
     time.sleep(max(0, REFRESH_INTERVAL_SECONDS - iteration_seconds))
 
