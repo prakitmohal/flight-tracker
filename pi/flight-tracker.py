@@ -1,25 +1,47 @@
 import os, requests, json, time, geopy.distance, argparse, base64, datetime, re, configparser, math, routes, airlines, aircraft_names
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from collections import namedtuple
+from functools import lru_cache
+from pathlib import Path
 
 W, H = 128, 64
+REFRESH_INTERVAL_SECONDS = 5
 LOGO_SIZE = 35
 NAME_FONT_SIZE = 12
 NAME_WIDTH = 124
 NAME_SCROLL_GAP = 24
-AIRLINE_Y = 43
-AIRCRAFT_Y = 55
-ALT_HEADING_GAP = 2
-FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
-LOGO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "airline-logos")
-BOARD_SESSION = requests.Session()
 
+# Row positions on the 128x64 display. Change these to move a line vertically.
+FLIGHT_NUMBER_Y = 6
+ALTITUDE_HEADING_Y = 19
+ROUTE_Y = 31
+AIRLINE_Y = 43
+AIRCRAFT_Y = 56
+DYNAMIC_TEXT_X = LOGO_SIZE + 3
+ROUTE_REGION_BOTTOM = ROUTE_Y + 7
+
+ALT_HEADING_GAP = 2
+
+candidates = [
+    Path(__file__).with_name("DejaVuSansMono.ttf"),
+    Path(r"fonts\DejaVuSansMono-Bold.ttf"),
+    Path("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"),
+]
+FONT = next((str(p) for p in candidates if p.exists()), None)
+
+LOGO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "airline-logos")
+FEEDER_SESSION = requests.Session()
+BOARD_SESSION = requests.Session()
+PERFORMANCE_TIMINGS = {}
+
+@lru_cache(maxsize=16)
 def font(size):
     try:
         return ImageFont.truetype(FONT, size)
     except OSError:
         return ImageFont.load_default()
 
+@lru_cache(maxsize=128)
 def load_logo(flightNum, registration=None):
     code = airlines.logo_code(flightNum, registration).upper()
 
@@ -30,8 +52,7 @@ def load_logo(flightNum, registration=None):
 
     matches = [
         name for name in names
-        if len(code) == 3 and code.isalpha()
-        and os.path.splitext(name)[0].upper() == code
+        if os.path.splitext(name)[0].upper() == code
     ]
 
     for name in matches + ["jet-emoji.jpeg"]:
@@ -71,6 +92,9 @@ def fmt_alt(alt):
     # alt_baro can be the string "ground"
     return f"{alt:}ft" if isinstance(alt, (int, float)) else str(alt)
 
+def fmt_distance(distance):
+    return f"{distance:.1f}nm"
+
 def fmt_heading(track):
     directions = (
         "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
@@ -91,6 +115,7 @@ def draw_name(d, text, y):
 
 
 def render(m):
+    started = time.monotonic()
     img = Image.new("RGB", (W, H), "black")
     d = ImageDraw.Draw(img)
     d.fontmode = "1"   # no antialiasing: crisper on an LED matrix
@@ -101,29 +126,30 @@ def render(m):
         d.rectangle((0, 0, LOGO_SIZE + 1, LOGO_SIZE + 1), outline="white")
         img.paste(logo, (1, 1))
 
-    # Lines 1-2: right of the logo
-    tx = LOGO_SIZE + 6
+    # Lines 1-3: right of the logo
+    tx = DYNAMIC_TEXT_X
     text_w = 126 - tx
 
     flight = airlines.display_flight(m.flightNum, m.registration)
-    d.text((tx, 6), flight,
-           font=fit_font(d, flight, text_w), fill="white", anchor="lm")
+    flight_line = f"{flight} {fmt_distance(m.distance)}"
+    d.text((tx, FLIGHT_NUMBER_Y), flight_line,
+           font=fit_font(d, flight_line, text_w), fill="white", anchor="lm")
 
     alt = fmt_alt(m.altitude)
     heading = fmt_heading(m.track)
     if heading:
         line_font = fit_font_pair(d, alt, heading, ALT_HEADING_GAP, text_w)
-        d.text((tx, 19), alt, font=line_font, fill="white", anchor="lm")
+        d.text((tx, ALTITUDE_HEADING_Y), alt, font=line_font, fill="white", anchor="lm")
         heading_x = round(tx + d.textlength(alt, font=line_font) + ALT_HEADING_GAP)
-        d.text((heading_x, 19), heading, font=line_font, fill="white", anchor="lm")
+        d.text((heading_x, ALTITUDE_HEADING_Y), heading, font=line_font, fill="white", anchor="lm")
     else:
-        d.text((tx, 19), alt,
+        d.text((tx, ALTITUDE_HEADING_Y), alt,
                font=fit_font(d, alt, text_w), fill="white", anchor="lm")
 
-    # Lines 3-5: centered across the display
+    # Route stays right of the logo; airline and aircraft names are centered.
     if m.origin:
-        route = f"{m.origin}—{m.destination}"
-        d.text((tx, 32), route,
+        route = f"{m.origin}→{m.destination}"
+        d.text((tx, ROUTE_Y), route,
                font=fit_font(d, route, text_w), fill="white", anchor="lm")
 
     airline = airlines.display_airline(m.flightNum, m.airline, m.registration)
@@ -134,7 +160,22 @@ def render(m):
     if aircraft:
         draw_name(d, aircraft, AIRCRAFT_Y)
 
+    PERFORMANCE_TIMINGS["render"] = time.monotonic() - started
     return img
+
+
+def display_signature(m):
+    return (
+        airlines.display_flight(m.flightNum, m.registration),
+        airlines.logo_code(m.flightNum, m.registration),
+        fmt_distance(m.distance),
+        fmt_alt(m.altitude),
+        fmt_heading(m.track),
+        f"{m.origin}→{m.destination}" if m.origin else "",
+        airlines.display_airline(m.flightNum, m.airline, m.registration),
+        aircraft_names.display_name(m.aircraft),
+        m.registration,
+    )
 
 
 def marquee_mask(text, y):
@@ -188,11 +229,13 @@ def send_marquee(m):
         params[prefix + "h"] = mask["height"] if mask else 0
 
     url = boardUrl.replace("/frame", "/marquee")
+    started = time.monotonic()
     BOARD_SESSION.post(url, params=params, data=payload.hex(),
                        headers={"Content-Type": "text/plain"}, timeout=10).raise_for_status()
+    PERFORMANCE_TIMINGS["marquee_post"] = time.monotonic() - started
 
 
-def show_message(m, duration):
+def show_message(m, duration=None):
     airline = airlines.display_airline(m.flightNum, m.airline, m.registration)
     aircraft = aircraft_names.display_name(m.aircraft)
     names = [name for name in (airline, aircraft) if name]
@@ -200,12 +243,14 @@ def show_message(m, duration):
 
     if not scroll:
         send_frame(render(m))
-        time.sleep(duration)
+        if duration is not None:
+            time.sleep(duration)
         return
 
     send_frame(render(m))
     send_marquee(m)
-    time.sleep(duration)
+    if duration is not None:
+        time.sleep(duration)
 
 
 def encode_rgb565(img):
@@ -216,10 +261,36 @@ def encode_rgb565(img):
     )
 
 
-def send_frame(img):
+def send_frame(img, preserve_marquee=False):
+    started = time.monotonic()
     hexdata = encode_rgb565(img)
-    BOARD_SESSION.post(boardUrl, data=hexdata,
+    PERFORMANCE_TIMINGS["encode"] = time.monotonic() - started
+    params = {"preserveMarquee": "1"} if preserve_marquee else None
+    started = time.monotonic()
+    BOARD_SESSION.post(boardUrl, params=params, data=hexdata,
                        headers={"Content-Type": "text/plain"}, timeout=10).raise_for_status()
+    PERFORMANCE_TIMINGS["board_post"] = time.monotonic() - started
+
+
+def send_region(img, box):
+    x0, y0, x1, y1 = box
+    region = img.crop(box)
+    started = time.monotonic()
+    hexdata = encode_rgb565(region)
+    PERFORMANCE_TIMINGS["region_encode"] = time.monotonic() - started
+    params = {
+        "x": x0,
+        "y": y0,
+        "w": region.width,
+        "h": region.height,
+    }
+    url = boardUrl.replace("/frame", "/region")
+    started = time.monotonic()
+    BOARD_SESSION.post(
+        url, params=params, data=hexdata,
+        headers={"Content-Type": "text/plain"}, timeout=10,
+    ).raise_for_status()
+    PERFORMANCE_TIMINGS["region_post"] = time.monotonic() - started
 
 
 def blank_screen():
@@ -298,7 +369,15 @@ boardUrl = s["boardUrl"]
 
 myCoords = (lat,lon)
 Plane = namedtuple("Plane",["flightNum","distance","altitude","aircraft","airline","lat","lon","track","registration"])
-Message = namedtuple("Message",["flightNum","altitude","airline","aircraft","origin","destination","track","registration"])
+Message = namedtuple("Message",["flightNum","altitude","airline","aircraft","origin","destination","track","registration","distance"])
+
+
+def flight_key(plane):
+    return (
+        (plane.flightNum or "").strip().upper(),
+        (plane.registration or "").strip().upper(),
+    )
+
 
 # if a plane is within 1.5 nm I can hear it at my place (unless it's at 35k feet)
 minDistance = 1.5
@@ -329,7 +408,7 @@ blank_screen()
 
 if args.flight:
     try:
-        response = requests.get(feederUrl, timeout=10)
+        response = FEEDER_SESSION.get(feederUrl, timeout=10)
         response.raise_for_status()
         data = response.json()
     except (requests.RequestException, ValueError) as e:
@@ -356,6 +435,8 @@ if args.flight:
     origin, destination = routes.lookup_route(
         callsign, aircraft_data["lat"], aircraft_data["lon"],
         aircraft_data.get("track"))
+    distance = round(geopy.distance.distance(
+        myCoords, (aircraft_data["lat"], aircraft_data["lon"])).nm, 1)
     message = Message(
         callsign,
         aircraft_data["alt_baro"],
@@ -365,20 +446,38 @@ if args.flight:
         destination,
         aircraft_data.get("track"),
         aircraft_data.get("r"),
+        distance,
     )
     notify(ntfyUrl, message, display_duration=30)
     raise SystemExit(0)
 
+displayed_flight_key = None
+displayed_distance = None
+last_display_signature = None
+
 while(1):
-   
+    iteration_started = time.monotonic()
+    PERFORMANCE_TIMINGS.clear()
+    PERFORMANCE_TIMINGS.update({
+        "route": 0.0,
+        "render": 0.0,
+        "encode": 0.0,
+        "board_post": 0.0,
+        "marquee_post": 0.0,
+        "region_encode": 0.0,
+        "region_post": 0.0,
+    })
+
     # Clear Screen and Data
-    os.system('clear')
+    #os.system("cls" if os.name == "nt" else "clear") 
     flightData = []
-    payload = []
     
     # Load data into the program
-    data = requests.get(feederUrl).json()
+    fetch_started = time.monotonic()
+    data = FEEDER_SESSION.get(feederUrl).json()
+    fetch_seconds = time.monotonic() - fetch_started
 
+    scan_started = time.monotonic()
     for x in range(len(data['aircraft'])):
 
         # only add if if a latitude and altitude are available to pull
@@ -399,43 +498,118 @@ while(1):
                 dataCoords[0], dataCoords[1], data['aircraft'][x].get('track'),
                 data['aircraft'][x].get('r')))
 
+    selected_plane = None
+    restart_marquee = False
+
     # sort the list by distance
     if len(flightData) >= 1:
-        
-        flightData.sort(key=lambda p: p.distance)
+        closest = min(flightData, key=lambda p: p.distance)
+
+        displayed_plane = None
+        if displayed_flight_key is not None:
+            displayed_plane = next(
+                (plane for plane in flightData
+                 if flight_key(plane) == displayed_flight_key),
+                None,
+            )
+            if displayed_plane is not None:
+                displayed_distance = displayed_plane.distance
         
         # print a timestamp to see when it last ran
         print(datetime.datetime.fromtimestamp(data['now']).strftime('%Y-%m-%d %I:%M:%S %p\n'))
-        print(flightData[0])
+        print(closest)
 
-        if flightData[0].distance < minDistance:
-           
-            flightNum = flightData[0].flightNum
-           
-            print("\nGathering info on flight",flightNum)
-            print()
-           
-            altitude = flightData[0].altitude
-            aircraft = flightData[0].aircraft
-            airline = flightData[0].airline
-            origin = ""
-            destination = ""
+        closest_key = flight_key(closest)
+        if closest.distance < minDistance:
+            is_new_closer_flight = (
+                closest_key != displayed_flight_key
+                and (
+                    displayed_distance is None
+                    or closest.distance < displayed_distance
+                )
+            )
+            if displayed_flight_key is None or is_new_closer_flight:
+                selected_plane = closest
+                restart_marquee = True
 
-            if flightNum:
-                origin, destination = routes.lookup_route(
-                    flightNum, flightData[0].lat, flightData[0].lon,
-                    flightData[0].track)
-                                    
-            payload.append(Message(
-                flightNum, altitude, airline, aircraft, origin, destination,
-                flightData[0].track, flightData[0].registration))
-            
-            notify(ntfyUrl, payload[0], display_duration=60)
+        if selected_plane is None and displayed_plane is not None:
+            selected_plane = displayed_plane
 
-            # mute notifications so we're not hammered with them for the same flight
-            blank_screen() 
-            time.sleep(30)
-   
-    # poll every 5 seconds 
-    time.sleep(5)
+    scan_seconds = time.monotonic() - scan_started
+    display_started = time.monotonic()
+    if selected_plane is not None:
+        flightNum = selected_plane.flightNum
+        origin = ""
+        destination = ""
+
+        if flightNum:
+            route_started = time.monotonic()
+            origin, destination = routes.lookup_route(
+                flightNum, selected_plane.lat, selected_plane.lon,
+                selected_plane.track)
+            PERFORMANCE_TIMINGS["route"] = time.monotonic() - route_started
+
+        message = Message(
+            flightNum, selected_plane.altitude, selected_plane.airline,
+            selected_plane.aircraft, origin, destination,
+            selected_plane.track, selected_plane.registration,
+            selected_plane.distance)
+
+        if restart_marquee:
+            print("\nGathering info on flight", flightNum)
+            show_message(message)
+            displayed_flight_key = flight_key(selected_plane)
+            last_display_signature = display_signature(message)
+        else:
+            signature = display_signature(message)
+            if signature != last_display_signature:
+                frame = render(message)
+                if (
+                    last_display_signature is None
+                    or signature[1] != last_display_signature[1]
+                    or signature[6:] != last_display_signature[6:]
+                ):
+                    send_frame(frame, preserve_marquee=True)
+                else:
+                    top_changed = (
+                        signature[0] != last_display_signature[0]
+                        or signature[2:5] != last_display_signature[2:5]
+                    )
+                    route_changed = signature[5] != last_display_signature[5]
+                    if top_changed and route_changed:
+                        send_region(
+                            frame,
+                            (DYNAMIC_TEXT_X, 0, W, ROUTE_REGION_BOTTOM),
+                        )
+                    elif top_changed:
+                        send_region(
+                            frame,
+                            (DYNAMIC_TEXT_X, 0, W, ROUTE_Y - 5),
+                        )
+                    elif route_changed:
+                        send_region(
+                            frame,
+                            (
+                                DYNAMIC_TEXT_X, ROUTE_Y - 5,
+                                W, ROUTE_REGION_BOTTOM,
+                            ),
+                        )
+                last_display_signature = signature
+        displayed_distance = selected_plane.distance
+
+    display_seconds = time.monotonic() - display_started
+    iteration_seconds = time.monotonic() - iteration_started
+    if iteration_seconds > REFRESH_INTERVAL_SECONDS:
+        print(
+            f"Refresh overrun {iteration_seconds:.2f}s "
+            f"(feeder {fetch_seconds:.2f}s, scan {scan_seconds:.2f}s, "
+            f"display {display_seconds:.2f}s; "
+            f"route {PERFORMANCE_TIMINGS['route']:.2f}s, "
+            f"render {PERFORMANCE_TIMINGS['render']:.2f}s, "
+            f"encode {PERFORMANCE_TIMINGS['encode']:.2f}s, "
+            f"frame POST {PERFORMANCE_TIMINGS['board_post']:.2f}s, "
+            f"marquee POST {PERFORMANCE_TIMINGS['marquee_post']:.2f}s, "
+            f"region encode {PERFORMANCE_TIMINGS['region_encode']:.2f}s, "
+            f"region POST {PERFORMANCE_TIMINGS['region_post']:.2f}s)")
+    time.sleep(max(0, REFRESH_INTERVAL_SECONDS - iteration_seconds))
 

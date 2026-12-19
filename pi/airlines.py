@@ -21,19 +21,22 @@ def _load_airlines():
 AIRLINES = _load_airlines()
 
 
-def _load_registration_airlines(filename):
-    with Path(__file__).with_name(filename).open(newline="") as csv_file:
+def _load_reglist():
+    filename = Path(__file__).with_name("reglist.csv")
+    with filename.open(encoding="utf-8-sig", newline="") as csv_file:
         return {
-            row["Reg"].strip().upper(): (row["Airline"] or "").strip().upper()
+            row["reg"].strip().upper(): {
+                "operator": (row.get("operator") or "").strip().upper(),
+                "brand": (row.get("brand") or "").strip().upper(),
+                "override": (row.get("override") or "").strip(),
+                "logo_key": (row.get("logo_key") or "").strip(),
+            }
             for row in csv.DictReader(csv_file)
-            if row.get("Reg")
+            if row.get("reg") and row["reg"].strip()
         }
 
 
-REGISTRATION_AIRLINES = {
-    "RPA": _load_registration_airlines("republic.csv"),
-    "SKW": _load_registration_airlines("skywest.csv"),
-}
+REGLIST = _load_reglist()
 
 PARTNER_AIRLINES = {
     "RPA": {
@@ -52,22 +55,25 @@ PARTNER_AIRLINES = {
 
 def _partner_airline(callsign, registration):
     prefix = callsign[:3].upper()
-    registrations = REGISTRATION_AIRLINES.get(prefix)
-    if not registrations or not registration:
+    if not registration:
         return None
 
-    airline_code = registrations.get(registration.strip().upper())
-    return PARTNER_AIRLINES.get(prefix, {}).get(airline_code)
+    record = REGLIST.get(registration.strip().upper())
+    if not record or record["operator"] != prefix:
+        return None
+
+    return PARTNER_AIRLINES.get(prefix, {}).get(record["brand"])
 
 # Callsign prefix -> (display name, boarding-pass code, logo code).
 CALLSIGN_AIRLINES = {
     "ASH": ("Mesa DBA United Express",          "UA", "UAL"),  # Mesa operates for United
     "EDV": ("Endeavor DBA Delta Connection",    "DL", "DAL"),  # Endeavor Air is owned by Delta
-    "ENY": ("American Airlines",                "AA", "AAL"),  # Envoy operates for American
+    "ENY": ("Envoy DBA American Eagle"          "AA", "AAL"),  # Envoy is owned by American
     "GJS": ("GoJet DBA United Express",         "UA", "UAL"),  # GoJet operates for United
     "JIA": ("PSA DBA American Eagle",           "AA", "AAL"),  # PSA Airlines is owned by American
     "JZA": ("Jazz DBA Air Canada Express",      "AC", "ACA"),  # Jazz Aviation operates Air Canada flights
     "PDT": ("Piedmont DBA American Eagle",      "AA", "AAL"),  # Piedmont is owned by American
+    "ROU": ("Air Canada Rouge",                 "AC", "ROU"),  # Air Canada Rouge uses AC's code
     "QXE": ("Horizon Air DBA Alaska Horizon",   "AS", "ASA"),  # Horizon Air is owned by Alaska
     "UCA": ("CommuteAir DBA United Express",    "UA", "UAL"),  # CommuteAir operates for United
 }
@@ -76,6 +82,10 @@ CALLSIGN_AIRLINES = {
 def display_airline(callsign, owner=None, registration=None):
     """Return a known airline, using the owner only when the callsign is unknown."""
     prefix = callsign[:3].upper()
+    record = REGLIST.get((registration or "").strip().upper())
+    if record and record["override"]:
+        return record["override"]
+
     partner = _partner_airline(callsign, registration)
     if partner:
         return partner[0]
@@ -91,6 +101,10 @@ def display_airline(callsign, owner=None, registration=None):
 
 def logo_code(callsign, registration=None):
     prefix = callsign[:3].upper()
+    record = REGLIST.get((registration or "").strip().upper())
+    if record and record["logo_key"]:
+        return record["logo_key"]
+
     partner = _partner_airline(callsign, registration)
     if partner:
         return partner[2]
@@ -105,9 +119,6 @@ def display_flight(callsign, registration=None):
         return callsign
 
     partner = _partner_airline(callsign, registration)
-    if prefix in PARTNER_AIRLINES and not partner:
-        return callsign
-
     airline = CALLSIGN_AIRLINES.get(prefix)
     airline_data = AIRLINES.get(prefix)
     if partner:
