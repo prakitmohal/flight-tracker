@@ -222,7 +222,7 @@ void handleFrame() {
     return;
   }
 
-  clearMarquees();
+  if (server.arg("preserveMarquee") != "1") clearMarquees();
   uint16_t *buf = canvas.getBuffer();
   const char *h = hex.c_str();
   uint16_t any = 0;
@@ -237,6 +237,52 @@ void handleFrame() {
   mode = MODE_FRAME;   // deliberately not saved to flash
   present();
   server.send(200, "text/plain", "ok");
+}
+
+void handleRegion() {
+  unsigned long handlerStarted = micros();
+  long regionX = server.arg("x").toInt();
+  long regionY = server.arg("y").toInt();
+  long regionW = server.arg("w").toInt();
+  long regionH = server.arg("h").toInt();
+  if (regionX < 0 || regionY < 0 || regionW <= 0 || regionH <= 0 ||
+      regionX >= TOTAL_W || regionY >= PANEL_H ||
+      regionW > TOTAL_W - regionX || regionH > PANEL_H - regionY) {
+    server.send(400, "text/plain", "Bad region dimensions");
+    return;
+  }
+
+  const String &hex = server.arg("plain");
+  size_t expectedLength = (size_t)regionW * (size_t)regionH * 4;
+  if (hex.length() != expectedLength) {
+    server.send(400, "text/plain", "Bad region size");
+    return;
+  }
+
+  uint16_t *buf = canvas.getBuffer();
+  const char *hexPtr = hex.c_str();
+  unsigned long decodeStarted = micros();
+  for (long y = 0; y < regionH; y++) {
+    for (long x = 0; x < regionW; x++) {
+      buf[(regionY + y) * TOTAL_W + regionX + x] =
+          (hexVal(hexPtr[0]) << 12) | (hexVal(hexPtr[1]) << 8) |
+          (hexVal(hexPtr[2]) << 4) | hexVal(hexPtr[3]);
+      hexPtr += 4;
+    }
+  }
+  unsigned long decodedAt = micros();
+
+  frameBlank = false;
+  mode = MODE_FRAME;
+  presentRegion(regionX, regionY, regionW, regionH);
+  unsigned long presentedAt = micros();
+  server.send(200, "text/plain", "ok");
+  unsigned long handlerFinished = micros();
+  Serial.printf(
+      "region %ldx%ld bytes=%u decode=%luus present=%luus handler=%luus\n",
+      regionW, regionH, (unsigned int)hex.length(),
+      decodedAt - decodeStarted, presentedAt - decodedAt,
+      handlerFinished - handlerStarted);
 }
 
 static size_t marqueeBytes(uint16_t width, uint8_t height) {
@@ -364,6 +410,7 @@ void setup() {
   server.on("/status", handleStatus);
   server.on("/vol", handleVolume);
   server.on("/frame", HTTP_POST, handleFrame);
+  server.on("/region", HTTP_POST, handleRegion);
   server.on("/marquee", HTTP_POST, handleMarquee);
   server.on("/", []() { server.send_P(200, "text/html", PAGE); });
   server.on("/do", handleCommand);

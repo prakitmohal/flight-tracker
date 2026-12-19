@@ -1,15 +1,37 @@
-AIRCRAFT_NAME_PREFIXES = {
-    "AIRBUS HELICOPTERS ": "",
-    "BOMBARDIER Regional Jet ": "",
-}
+AIRCRAFT_NAMES_TO_STRIP = [
+    "AIRBUS HELICOPTERS",
+    "BOMBARDIER Regional Jet",
+    "EMBRAER",
+    "(long wing)",
+    "BOEING",
+    "AIRBUS ",
+]
+
+AIRCRAFT_NAMES = AIRCRAFT_NAMES_TO_STRIP
 
 
 def display_name(name):
     if not name:
         return name
 
-    upper_name = name.upper()
-    for prefix, replacement in AIRCRAFT_NAME_PREFIXES.items():
-        if upper_name.startswith(prefix.upper()):
-            return replacement + name[len(prefix):]
-    return name
+    cleaned = name.strip()
+    changed = True
+    while changed:
+        changed = False
+        upper_name = cleaned.upper()
+        for part in AIRCRAFT_NAMES_TO_STRIP:
+            upper_part = part.upper()
+
+            if upper_name.startswith(upper_part):
+                cleaned = cleaned[len(part):].strip()
+                changed = True
+            elif upper_name.endswith(upper_part):
+                cleaned = cleaned[:-len(part)].strip()
+                changed = True
+
+            if cleaned:
+                upper_name = cleaned.upper()
+            else:
+                return cleaned
+
+    return cleaned
