@@ -106,6 +106,8 @@ def fmt_alt(alt):
     return f"{alt:}ft" if isinstance(alt, (int, float)) else str(alt)
 
 def fmt_distance(distance):
+    if distance >= 10:
+        return f"{distance:.0f}nm"
     return f"{distance:.1f}nm"
 
 def fmt_heading(track):
@@ -321,16 +323,8 @@ def blank_screen():
         return False
     return True
 
-def play_chime():
-    try:
-        requests.get(boardUrl.replace("/frame", "/do?c=chime"), timeout=5)
-    except requests.RequestException as e:
-        print("Chime failed:", e)
-
 def display_flight_once(message, display_duration=0):
     print(message)
-
-    play_chime()
 
     try:
         if display_duration:

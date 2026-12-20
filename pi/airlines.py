@@ -68,7 +68,7 @@ def _partner_airline(callsign, registration):
 CALLSIGN_AIRLINES = {
     "ASH": ("Mesa DBA United Express",          "UA", "UAL"),  # Mesa operates for United
     "EDV": ("Endeavor DBA Delta Connection",    "DL", "DAL"),  # Endeavor Air is owned by Delta
-    "ENY": ("Envoy DBA American Eagle"          "AA", "AAL"),  # Envoy is owned by American
+    "ENY": ("Envoy DBA American Eagle",         "AA", "AAL"),  # Envoy is owned by American
     "GJS": ("GoJet DBA United Express",         "UA", "UAL"),  # GoJet operates for United
     "JIA": ("PSA DBA American Eagle",           "AA", "AAL"),  # PSA Airlines is owned by American
     "JZA": ("Jazz DBA Air Canada Express",      "AC", "ACA"),  # Jazz Aviation operates Air Canada flights
