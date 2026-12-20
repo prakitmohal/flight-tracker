@@ -78,6 +78,10 @@ void presentRegion(int x0, int y0, int w, int h) {
   uint16_t *buf = canvas.getBuffer();
   for (int y = y0; y < y0 + h; y++) {
     for (int x = x0; x < x0 + w; x++) {
+      if (alertBorderActive &&
+          (x == 0 || x == TOTAL_W - 1 || y == 0 || y == PANEL_H - 1)) {
+        continue;
+      }
       uint16_t c = buf[y * TOTAL_W + x];
       if (FLIP_180) display->drawPixel(TOTAL_W - 1 - x, PANEL_H - 1 - y, c);
       else          display->drawPixel(x, y, c);
