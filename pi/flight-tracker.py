@@ -47,7 +47,7 @@ ALT_HEADING_GAP = 2
 
 candidates = [
     Path(__file__).with_name("DejaVuSansMono.ttf"),
-    Path(r"fonts\DejaVuSansMono-Bold.ttf"),
+    Path(__file__).parent / "fonts" / "DejaVuSansMono-Bold.ttf",
     Path("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"),
 ]
 FONT = next((str(p) for p in candidates if p.exists()), None)
@@ -59,6 +59,8 @@ PERFORMANCE_TIMINGS = {}
 
 @lru_cache(maxsize=16)
 def font(size):
+    if FONT is None:
+        return ImageFont.load_default()
     try:
         return ImageFont.truetype(FONT, size)
     except OSError:
