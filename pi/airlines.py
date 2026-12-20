@@ -2,15 +2,21 @@ import csv
 from pathlib import Path
 
 
-def _load_airlines():
-    filename = (
-        Path(__file__).parent
-        / "standing-data"
-        / "airlines"
-        / "schema-01"
-        / "airlines.csv"
-    )
-    with filename.open(encoding="utf-8-sig", newline="") as csv_file:
+def _load_airlines(filename=None):
+    if filename is None:
+        filename = (
+            Path(__file__).parent
+            / "standing-data"
+            / "airlines"
+            / "schema-01"
+            / "airlines.csv"
+        )
+    try:
+        csv_file = filename.open(encoding="utf-8-sig", newline="")
+    except FileNotFoundError:
+        return {}
+
+    with csv_file:
         return {
             row["ICAO"].strip().upper(): (row["Name"].strip(), row["IATA"].strip())
             for row in csv.DictReader(csv_file)

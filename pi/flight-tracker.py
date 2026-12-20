@@ -1,4 +1,4 @@
-import os, requests, json, time, geopy.distance, argparse, base64, datetime, re, configparser, math, routes, airlines, aircraft_names
+import os, requests, json, time, geopy.distance, argparse, base64, datetime, re, configparser, math, routes, aircraft_names
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from collections import namedtuple
 from functools import lru_cache
@@ -443,6 +443,7 @@ if args.blank:
     raise SystemExit(1)
 
 routes.init()
+import airlines
 
 if args.flight:
     flight_run_time = datetime.datetime.now()
