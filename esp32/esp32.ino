@@ -22,6 +22,7 @@ const bool  FLIP_180 = true;   // the way my cables are, it's easier to mount th
 #define NAME_H      (PANEL_H - NAME_TOP)
 #define MAX_MARQUEE_WIDTH 4096
 #define MARQUEE_INTERVAL_MS (1000 / 20) // number of pixels/second. lower the demonimator to make it slower
+#define MARQUEE_STALL_LOG_THRESHOLD_MS 150
 #define IMG_W       32
 #define IMG_H       32
 
@@ -129,7 +130,8 @@ void renderMarquees() {
 void updateMarquees() {
   if (!marqueeActive) return;
   unsigned long now = millis();
-  if (now - lastMarqueeFrame < MARQUEE_INTERVAL_MS) return;
+  unsigned long frameGap = now - lastMarqueeFrame;
+  if (frameGap < MARQUEE_INTERVAL_MS) return;
   lastMarqueeFrame = now;
   if (airlineMarquee.bitmap) {
     airlineMarquee.offset = (airlineMarquee.offset + 1) % airlineMarquee.width;
@@ -138,6 +140,9 @@ void updateMarquees() {
     aircraftMarquee.offset = (aircraftMarquee.offset + 1) % aircraftMarquee.width;
   }
   renderMarquees();
+  if (frameGap > MARQUEE_STALL_LOG_THRESHOLD_MS) {
+    Serial.printf("marquee frame gap=%lums\n", frameGap);
+  }
 }
 
 void drawScreen() {
@@ -316,6 +321,57 @@ void handleRegion() {
       handlerFinished - handlerStarted);
 }
 
+void handleDynamicRegion() {
+  unsigned long handlerStarted = micros();
+  long regionX = server.arg("x").toInt();
+  long regionY = server.arg("y").toInt();
+  long regionW = server.arg("w").toInt();
+  long regionH = server.arg("h").toInt();
+  if (regionX < 0 || regionY < 0 || regionW <= 0 || regionH <= 0 ||
+      regionX >= TOTAL_W || regionY >= PANEL_H ||
+      regionW > TOTAL_W - regionX || regionH > PANEL_H - regionY) {
+    server.send(400, "text/plain", "Bad dynamic dimensions");
+    return;
+  }
+
+  const String &hex = server.arg("plain");
+  size_t rowBytes = ((size_t)regionW + 7) / 8;
+  size_t expectedLength = rowBytes * (size_t)regionH * 2;
+  if (hex.length() != expectedLength) {
+    server.send(400, "text/plain", "Bad dynamic mask size");
+    return;
+  }
+
+  uint16_t *buf = canvas.getBuffer();
+  const char *hexPtr = hex.c_str();
+  unsigned long decodeStarted = micros();
+  for (long y = 0; y < regionH; y++) {
+    for (size_t byteX = 0; byteX < rowBytes; byteX++) {
+      uint8_t mask = (hexVal(hexPtr[0]) << 4) | hexVal(hexPtr[1]);
+      hexPtr += 2;
+      for (int bit = 0; bit < 8; bit++) {
+        long x = (long)(byteX * 8 + bit);
+        if (x >= regionW) break;
+        buf[(regionY + y) * TOTAL_W + regionX + x] =
+            (mask & (0x80 >> bit)) ? 0xFFFF : 0;
+      }
+    }
+  }
+  unsigned long decodedAt = micros();
+
+  frameBlank = false;
+  mode = MODE_FRAME;
+  presentRegion(regionX, regionY, regionW, regionH);
+  unsigned long presentedAt = micros();
+  server.send(200, "text/plain", "ok");
+  unsigned long handlerFinished = micros();
+  Serial.printf(
+      "dynamic %ldx%ld chars=%u decode=%luus present=%luus handler=%luus\n",
+      regionW, regionH, (unsigned int)hex.length(),
+      decodedAt - decodeStarted, presentedAt - decodedAt,
+      handlerFinished - handlerStarted);
+}
+
 static size_t marqueeBytes(uint16_t width, uint8_t height) {
   return ((width + 7) / 8) * height;
 }
@@ -430,11 +486,13 @@ void setup() {
   applyPower();
 
   WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);
   WiFi.setHostname(HOSTNAME);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   unsigned long t = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - t < 15000) delay(250);
   Serial.print("IP: "); Serial.println(WiFi.localIP());
+  Serial.printf("WiFi RSSI: %d dBm\n", WiFi.RSSI());
 
   MDNS.begin(HOSTNAME);
 
@@ -443,6 +501,7 @@ void setup() {
   server.on("/vol", handleVolume);
   server.on("/frame", HTTP_POST, handleFrame);
   server.on("/region", HTTP_POST, handleRegion);
+  server.on("/dynamic", HTTP_POST, handleDynamicRegion);
   server.on("/marquee", HTTP_POST, handleMarquee);
   server.on("/", []() { server.send_P(200, "text/html", PAGE); });
   server.on("/do", handleCommand);

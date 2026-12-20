@@ -12,9 +12,10 @@ ALERT_DISTANCE_NM = 1.5
 
 # How often to refresh the display, in seconds.
 REFRESH_INTERVAL_SECONDS = 5
+SLOW_OPERATION_LOG_THRESHOLD_SECONDS = 0.25
 
 # Set False for testing; test mode ignores the time schedules.
-PRODUCTION_MODE = True
+PRODUCTION_MODE = False
 
 # Schedule uses the Raspberry Pi's local timezone.
 DISPLAY_START_TIME = datetime.time(9, 0)
@@ -302,6 +303,17 @@ def encode_rgb565(img):
     )
 
 
+def encode_monochrome_mask(img):
+    image = img.convert("1")
+    row_bytes = (image.width + 7) // 8
+    packed = bytearray(row_bytes * image.height)
+    for y in range(image.height):
+        for x in range(image.width):
+            if image.getpixel((x, y)):
+                packed[y * row_bytes + x // 8] |= 0x80 >> (x % 8)
+    return packed.hex()
+
+
 def send_frame(img, preserve_marquee=False):
     started = time.monotonic()
     hexdata = encode_rgb565(img)
@@ -318,7 +330,7 @@ def send_region(img, box):
     region = img.crop(box)
     started = time.monotonic()
     hexdata = encode_rgb565(region)
-    PERFORMANCE_TIMINGS["region_encode"] = time.monotonic() - started
+    PERFORMANCE_TIMINGS["region_encode"] += time.monotonic() - started
     params = {
         "x": x0,
         "y": y0,
@@ -331,7 +343,28 @@ def send_region(img, box):
         url, params=params, data=hexdata,
         headers={"Content-Type": "text/plain"}, timeout=10,
     ).raise_for_status()
-    PERFORMANCE_TIMINGS["region_post"] = time.monotonic() - started
+    PERFORMANCE_TIMINGS["region_post"] += time.monotonic() - started
+
+
+def send_dynamic_region(img, box):
+    x0, y0, x1, y1 = box
+    region = img.crop(box)
+    started = time.monotonic()
+    mask = encode_monochrome_mask(region)
+    PERFORMANCE_TIMINGS["dynamic_encode"] += time.monotonic() - started
+    params = {
+        "x": x0,
+        "y": y0,
+        "w": region.width,
+        "h": region.height,
+    }
+    url = boardUrl.replace("/frame", "/dynamic")
+    started = time.monotonic()
+    BOARD_SESSION.post(
+        url, params=params, data=mask,
+        headers={"Content-Type": "text/plain"}, timeout=10,
+    ).raise_for_status()
+    PERFORMANCE_TIMINGS["dynamic_post"] += time.monotonic() - started
 
 
 def set_alert_border(active, chime_allowed):
@@ -504,6 +537,8 @@ while(1):
         "marquee_post": 0.0,
         "region_encode": 0.0,
         "region_post": 0.0,
+        "dynamic_encode": 0.0,
+        "dynamic_post": 0.0,
         "alert_post": 0.0,
         "power_post": 0.0,
     })
@@ -642,20 +677,24 @@ while(1):
                 ):
                     send_frame(frame, preserve_marquee=True)
                 else:
-                    top_changed = (
+                    flight_line_changed = (
                         signature[0] != last_display_signature[0]
-                        or signature[2:5] != last_display_signature[2:5]
+                        or signature[2] != last_display_signature[2]
+                    )
+                    altitude_heading_changed = (
+                        signature[3:5] != last_display_signature[3:5]
                     )
                     route_changed = signature[5] != last_display_signature[5]
-                    if top_changed and route_changed:
-                        send_region(
-                            frame,
-                            (DYNAMIC_TEXT_X, 0, W, ROUTE_REGION_BOTTOM),
-                        )
-                    elif top_changed:
-                        send_region(
+                    if route_changed and (
+                        flight_line_changed or altitude_heading_changed
+                    ):
+                        send_dynamic_region(
                             frame,
                             (DYNAMIC_TEXT_X, 0, W, ROUTE_Y - 5),
+                        )
+                        send_region(
+                            frame,
+                            (DYNAMIC_TEXT_X, ROUTE_Y - 5, W, ROUTE_REGION_BOTTOM),
                         )
                     elif route_changed:
                         send_region(
@@ -664,6 +703,11 @@ while(1):
                                 DYNAMIC_TEXT_X, ROUTE_Y - 5,
                                 W, ROUTE_REGION_BOTTOM,
                             ),
+                        )
+                    elif flight_line_changed or altitude_heading_changed:
+                        send_dynamic_region(
+                            frame,
+                            (DYNAMIC_TEXT_X, 0, W, ROUTE_Y - 5),
                         )
                 last_display_signature = signature
     elif display_scheduled and last_display_signature is not None and blank_screen():
@@ -675,9 +719,23 @@ while(1):
 
     display_seconds = time.monotonic() - display_started
     iteration_seconds = time.monotonic() - iteration_started
-    if iteration_seconds > REFRESH_INTERVAL_SECONDS:
+    slow_component, slow_seconds = max(
+        PERFORMANCE_TIMINGS.items(), key=lambda item: item[1]
+    )
+    if (
+        iteration_seconds > REFRESH_INTERVAL_SECONDS
+        or slow_seconds >= SLOW_OPERATION_LOG_THRESHOLD_SECONDS
+    ):
+        summary = (
+            f"Refresh overrun {iteration_seconds:.2f}s"
+            if iteration_seconds > REFRESH_INTERVAL_SECONDS
+            else (
+                f"Slow update: {slow_component} took {slow_seconds:.2f}s "
+                f"(loop {iteration_seconds:.2f}s)"
+            )
+        )
         print(
-            f"Refresh overrun {iteration_seconds:.2f}s "
+            f"{summary} "
             f"(feeder {fetch_seconds:.2f}s, scan {scan_seconds:.2f}s, "
             f"display {display_seconds:.2f}s; "
             f"route {PERFORMANCE_TIMINGS['route']:.2f}s, "
@@ -687,6 +745,8 @@ while(1):
             f"marquee POST {PERFORMANCE_TIMINGS['marquee_post']:.2f}s, "
             f"region encode {PERFORMANCE_TIMINGS['region_encode']:.2f}s, "
             f"region POST {PERFORMANCE_TIMINGS['region_post']:.2f}s, "
+            f"dynamic encode {PERFORMANCE_TIMINGS['dynamic_encode']:.2f}s, "
+            f"dynamic POST {PERFORMANCE_TIMINGS['dynamic_post']:.2f}s, "
             f"alert GET {PERFORMANCE_TIMINGS['alert_post']:.2f}s, "
             f"power GET {PERFORMANCE_TIMINGS['power_post']:.2f}s)")
     time.sleep(max(0, REFRESH_INTERVAL_SECONDS - iteration_seconds))
