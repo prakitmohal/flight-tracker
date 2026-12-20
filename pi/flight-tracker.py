@@ -12,6 +12,16 @@ ALERT_DISTANCE_NM = 1.5
 
 # How often to refresh the display, in seconds.
 REFRESH_INTERVAL_SECONDS = 5
+SLOW_OPERATION_LOG_THRESHOLD_SECONDS = 0.25
+
+# Set False for testing; test mode ignores the time schedules.
+PRODUCTION_MODE = False
+
+# Schedule uses the Raspberry Pi's local timezone.
+DISPLAY_START_TIME = datetime.time(9, 0)
+DISPLAY_END_TIME = datetime.time(21, 0)
+WEEKDAY_CHIME_QUIET_START = datetime.time(9, 0)
+WEEKDAY_CHIME_QUIET_END = datetime.time(17, 0)
 
 # Row positions on the 128x64 display. Change these to move a line vertically.
 FLIGHT_NUMBER_Y = 6
@@ -119,6 +129,23 @@ def fmt_heading(track):
         return ""
     direction = directions[int((track % 360 + 11.25) // 22.5) % len(directions)]
     return direction
+
+def is_display_scheduled(now):
+    return (
+        not PRODUCTION_MODE
+        or DISPLAY_START_TIME <= now.time() < DISPLAY_END_TIME
+    )
+
+def is_chime_scheduled(now):
+    if not PRODUCTION_MODE:
+        return True
+
+    current_time = now.time()
+    quiet_hours = (
+        now.weekday() < 5
+        and WEEKDAY_CHIME_QUIET_START <= current_time < WEEKDAY_CHIME_QUIET_END
+    )
+    return is_display_scheduled(now) and not quiet_hours
 
 def draw_name(d, text, y):
     f = font(NAME_FONT_SIZE)
@@ -276,6 +303,17 @@ def encode_rgb565(img):
     )
 
 
+def encode_monochrome_mask(img):
+    image = img.convert("1")
+    row_bytes = (image.width + 7) // 8
+    packed = bytearray(row_bytes * image.height)
+    for y in range(image.height):
+        for x in range(image.width):
+            if image.getpixel((x, y)):
+                packed[y * row_bytes + x // 8] |= 0x80 >> (x % 8)
+    return packed.hex()
+
+
 def send_frame(img, preserve_marquee=False):
     started = time.monotonic()
     hexdata = encode_rgb565(img)
@@ -292,7 +330,7 @@ def send_region(img, box):
     region = img.crop(box)
     started = time.monotonic()
     hexdata = encode_rgb565(region)
-    PERFORMANCE_TIMINGS["region_encode"] = time.monotonic() - started
+    PERFORMANCE_TIMINGS["region_encode"] += time.monotonic() - started
     params = {
         "x": x0,
         "y": y0,
@@ -305,15 +343,46 @@ def send_region(img, box):
         url, params=params, data=hexdata,
         headers={"Content-Type": "text/plain"}, timeout=10,
     ).raise_for_status()
-    PERFORMANCE_TIMINGS["region_post"] = time.monotonic() - started
+    PERFORMANCE_TIMINGS["region_post"] += time.monotonic() - started
 
 
-def set_alert_border(active):
+def send_dynamic_region(img, box):
+    x0, y0, x1, y1 = box
+    region = img.crop(box)
+    started = time.monotonic()
+    mask = encode_monochrome_mask(region)
+    PERFORMANCE_TIMINGS["dynamic_encode"] += time.monotonic() - started
+    params = {
+        "x": x0,
+        "y": y0,
+        "w": region.width,
+        "h": region.height,
+    }
+    url = boardUrl.replace("/frame", "/dynamic")
+    started = time.monotonic()
+    BOARD_SESSION.post(
+        url, params=params, data=mask,
+        headers={"Content-Type": "text/plain"}, timeout=10,
+    ).raise_for_status()
+    PERFORMANCE_TIMINGS["dynamic_post"] += time.monotonic() - started
+
+
+def set_alert_border(active, chime_allowed):
     url = boardUrl.replace("/frame", "/alert")
     BOARD_SESSION.get(
-        url, params={"active": "1" if active else "0"}, timeout=5
+        url,
+        params={
+            "active": "1" if active else "0",
+            "chime": "1" if chime_allowed else "0",
+        },
+        timeout=5,
     ).raise_for_status()
 
+def set_display_power(active):
+    url = boardUrl.replace("/frame", "/do")
+    BOARD_SESSION.get(
+        url, params={"c": "on" if active else "off"}, timeout=5
+    ).raise_for_status()
 
 def blank_screen():
     try:
@@ -374,9 +443,18 @@ if args.blank:
     raise SystemExit(1)
 
 routes.init()
-blank_screen()
 
 if args.flight:
+    flight_run_time = datetime.datetime.now()
+    if not is_display_scheduled(flight_run_time):
+        print("The display is outside its scheduled hours; one-off display skipped.")
+        raise SystemExit(0)
+    try:
+        set_display_power(True)
+    except requests.RequestException as e:
+        print("Board display power update failed:", e)
+        raise SystemExit(1)
+    blank_screen()
     try:
         response = FEEDER_SESSION.get(feederUrl, timeout=10)
         response.raise_for_status()
@@ -418,12 +496,35 @@ if args.flight:
         aircraft_data.get("r"),
         distance,
     )
-    display_flight_once(message, display_duration=30)
+    flight_run_time = datetime.datetime.now()
+    if not is_display_scheduled(flight_run_time):
+        print("The display schedule ended before the one-off flight was ready.")
+        blank_screen()
+        try:
+            set_display_power(False)
+        except requests.RequestException as e:
+            print("Board display power update failed:", e)
+        raise SystemExit(0)
+
+    display_end = datetime.datetime.combine(
+        flight_run_time.date(), DISPLAY_END_TIME
+    )
+    display_duration = min(
+        30, max(0, (display_end - flight_run_time).total_seconds())
+    )
+    display_flight_once(message, display_duration=display_duration)
+    if not is_display_scheduled(datetime.datetime.now()):
+        blank_screen()
+        try:
+            set_display_power(False)
+        except requests.RequestException as e:
+            print("Board display power update failed:", e)
     raise SystemExit(0)
 
 displayed_flight_key = None
 last_display_signature = None
 alert_active = None
+display_power_active = None
 
 while(1):
     iteration_started = time.monotonic()
@@ -436,8 +537,31 @@ while(1):
         "marquee_post": 0.0,
         "region_encode": 0.0,
         "region_post": 0.0,
+        "dynamic_encode": 0.0,
+        "dynamic_post": 0.0,
         "alert_post": 0.0,
+        "power_post": 0.0,
     })
+
+    current_time = datetime.datetime.now()
+    display_scheduled = is_display_scheduled(current_time)
+    chime_scheduled = is_chime_scheduled(current_time)
+
+    if display_scheduled != display_power_active:
+        if not display_scheduled:
+            blank_screen()
+        power_started = time.monotonic()
+        try:
+            set_display_power(display_scheduled)
+        except requests.RequestException as e:
+            print("Board display power update failed:", e)
+        else:
+            display_power_active = display_scheduled
+            displayed_flight_key = None
+            last_display_signature = None
+            if display_scheduled:
+                blank_screen()
+        PERFORMANCE_TIMINGS["power_post"] = time.monotonic() - power_started
 
     # Clear Screen and Data
     #os.system("cls" if os.name == "nt" else "clear") 
@@ -505,17 +629,21 @@ while(1):
 
     scan_seconds = time.monotonic() - scan_started
     alert_started = time.monotonic()
-    if nearby != alert_active:
+    border_active = nearby and display_scheduled
+    if border_active != alert_active:
         try:
-            set_alert_border(nearby)
+            set_alert_border(
+                border_active,
+                border_active and chime_scheduled,
+            )
         except requests.RequestException as e:
             print("Board proximity alert failed:", e)
         else:
-            alert_active = nearby
+            alert_active = border_active
     PERFORMANCE_TIMINGS["alert_post"] = time.monotonic() - alert_started
 
     display_started = time.monotonic()
-    if selected_plane is not None:
+    if display_scheduled and selected_plane is not None:
         flightNum = selected_plane.flightNum
         origin = ""
         destination = ""
@@ -549,20 +677,24 @@ while(1):
                 ):
                     send_frame(frame, preserve_marquee=True)
                 else:
-                    top_changed = (
+                    flight_line_changed = (
                         signature[0] != last_display_signature[0]
-                        or signature[2:5] != last_display_signature[2:5]
+                        or signature[2] != last_display_signature[2]
+                    )
+                    altitude_heading_changed = (
+                        signature[3:5] != last_display_signature[3:5]
                     )
                     route_changed = signature[5] != last_display_signature[5]
-                    if top_changed and route_changed:
-                        send_region(
-                            frame,
-                            (DYNAMIC_TEXT_X, 0, W, ROUTE_REGION_BOTTOM),
-                        )
-                    elif top_changed:
-                        send_region(
+                    if route_changed and (
+                        flight_line_changed or altitude_heading_changed
+                    ):
+                        send_dynamic_region(
                             frame,
                             (DYNAMIC_TEXT_X, 0, W, ROUTE_Y - 5),
+                        )
+                        send_region(
+                            frame,
+                            (DYNAMIC_TEXT_X, ROUTE_Y - 5, W, ROUTE_REGION_BOTTOM),
                         )
                     elif route_changed:
                         send_region(
@@ -572,16 +704,38 @@ while(1):
                                 W, ROUTE_REGION_BOTTOM,
                             ),
                         )
+                    elif flight_line_changed or altitude_heading_changed:
+                        send_dynamic_region(
+                            frame,
+                            (DYNAMIC_TEXT_X, 0, W, ROUTE_Y - 5),
+                        )
                 last_display_signature = signature
-    elif last_display_signature is not None and blank_screen():
+    elif display_scheduled and last_display_signature is not None and blank_screen():
+        displayed_flight_key = None
+        last_display_signature = None
+    elif not display_scheduled:
         displayed_flight_key = None
         last_display_signature = None
 
     display_seconds = time.monotonic() - display_started
     iteration_seconds = time.monotonic() - iteration_started
-    if iteration_seconds > REFRESH_INTERVAL_SECONDS:
+    slow_component, slow_seconds = max(
+        PERFORMANCE_TIMINGS.items(), key=lambda item: item[1]
+    )
+    if (
+        iteration_seconds > REFRESH_INTERVAL_SECONDS
+        or slow_seconds >= SLOW_OPERATION_LOG_THRESHOLD_SECONDS
+    ):
+        summary = (
+            f"Refresh overrun {iteration_seconds:.2f}s"
+            if iteration_seconds > REFRESH_INTERVAL_SECONDS
+            else (
+                f"Slow update: {slow_component} took {slow_seconds:.2f}s "
+                f"(loop {iteration_seconds:.2f}s)"
+            )
+        )
         print(
-            f"Refresh overrun {iteration_seconds:.2f}s "
+            f"{summary} "
             f"(feeder {fetch_seconds:.2f}s, scan {scan_seconds:.2f}s, "
             f"display {display_seconds:.2f}s; "
             f"route {PERFORMANCE_TIMINGS['route']:.2f}s, "
@@ -591,6 +745,9 @@ while(1):
             f"marquee POST {PERFORMANCE_TIMINGS['marquee_post']:.2f}s, "
             f"region encode {PERFORMANCE_TIMINGS['region_encode']:.2f}s, "
             f"region POST {PERFORMANCE_TIMINGS['region_post']:.2f}s, "
-            f"alert GET {PERFORMANCE_TIMINGS['alert_post']:.2f}s)")
+            f"dynamic encode {PERFORMANCE_TIMINGS['dynamic_encode']:.2f}s, "
+            f"dynamic POST {PERFORMANCE_TIMINGS['dynamic_post']:.2f}s, "
+            f"alert GET {PERFORMANCE_TIMINGS['alert_post']:.2f}s, "
+            f"power GET {PERFORMANCE_TIMINGS['power_post']:.2f}s)")
     time.sleep(max(0, REFRESH_INTERVAL_SECONDS - iteration_seconds))
 
