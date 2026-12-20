@@ -46,9 +46,8 @@ ROUTE_REGION_BOTTOM = ROUTE_Y + 7
 ALT_HEADING_GAP = 2
 
 candidates = [
-    Path(__file__).with_name("DejaVuSansMono.ttf"),
-    Path(__file__).parent / "fonts" / "DejaVuSansMono-Bold.ttf",
-    Path("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"),
+    Path("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"),
+    Path(__file__).with_name("DejaVuSansMono-Bold.ttf"), # Windows you'll need to download the font
 ]
 FONT = next((str(p) for p in candidates if p.exists()), None)
 
@@ -192,7 +191,7 @@ def render(m):
 
     # Route stays right of the logo; airline and aircraft names are centered.
     if m.origin:
-        route = f"{m.origin}→{m.destination}"
+        route = f"{m.origin}-{m.destination}"
         d.text((tx, ROUTE_Y), route,
                font=fit_font(d, route, text_w), fill="white", anchor="lm")
 
