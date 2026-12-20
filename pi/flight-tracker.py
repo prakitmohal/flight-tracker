@@ -1,4 +1,4 @@
-import os, requests, json, time, geopy.distance, argparse, base64, datetime, re, configparser, math, routes, aircraft_names
+import os, requests, time, geopy.distance, argparse, base64, datetime, re, configparser, math, routes, aircraft_names, aeroapi
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from collections import namedtuple
 from functools import lru_cache
@@ -408,6 +408,8 @@ def display_flight_once(message, display_duration=0):
 key_config = configparser.ConfigParser()
 key_config.read("keys.ini")
 k = key_config["settings"]
+AEROAPI_KEY = k.get("aeroApiKey", "").strip()
+AEROAPI_QUOTA = k.get("aeroApiQuota", "").strip()
 
 feederUrl = "http://" + k["localIp"] + FEEDER_DATA_PATH
 lat = float(k["lat"])
@@ -526,6 +528,9 @@ if args.flight:
 displayed_flight_key = None
 last_display_signature = None
 alert_active = None
+aeroapi_alert_active = False
+aeroapi_route_key = None
+aeroapi_route = None
 display_power_active = None
 
 while(1):
@@ -542,6 +547,7 @@ while(1):
         "dynamic_encode": 0.0,
         "dynamic_post": 0.0,
         "alert_post": 0.0,
+        "aeroapi_lookup": 0.0,
         "power_post": 0.0,
     })
 
@@ -630,8 +636,27 @@ while(1):
     )
 
     scan_seconds = time.monotonic() - scan_started
-    alert_started = time.monotonic()
     border_active = nearby and display_scheduled
+    if not border_active:
+        aeroapi_route_key = None
+        aeroapi_route = None
+    if border_active and not aeroapi_alert_active:
+        aeroapi_started = time.monotonic()
+        try:
+            aeroapi_route = aeroapi.lookup_route_if_allowed(
+                AEROAPI_KEY,
+                AEROAPI_QUOTA,
+                selected_plane.flightNum,
+                selected_plane.registration,
+            )
+            if aeroapi_route is not None:
+                aeroapi_route_key = flight_key(selected_plane)
+        except (requests.RequestException, ValueError) as e:
+            print("AeroAPI lookup failed:", e)
+        PERFORMANCE_TIMINGS["aeroapi_lookup"] = time.monotonic() - aeroapi_started
+    aeroapi_alert_active = border_active
+
+    alert_started = time.monotonic()
     if border_active != alert_active:
         try:
             set_alert_border(
@@ -651,11 +676,17 @@ while(1):
         destination = ""
 
         if flightNum:
-            route_started = time.monotonic()
-            origin, destination = routes.lookup_route(
-                flightNum, selected_plane.lat, selected_plane.lon,
-                selected_plane.track)
-            PERFORMANCE_TIMINGS["route"] = time.monotonic() - route_started
+            if (
+                aeroapi_route_key == flight_key(selected_plane)
+                and aeroapi_route is not None
+            ):
+                origin, destination = aeroapi_route
+            else:
+                route_started = time.monotonic()
+                origin, destination = routes.lookup_route(
+                    flightNum, selected_plane.lat, selected_plane.lon,
+                    selected_plane.track)
+                PERFORMANCE_TIMINGS["route"] = time.monotonic() - route_started
 
         message = Message(
             flightNum, selected_plane.altitude, selected_plane.airline,
@@ -749,6 +780,7 @@ while(1):
             f"region POST {PERFORMANCE_TIMINGS['region_post']:.2f}s, "
             f"dynamic encode {PERFORMANCE_TIMINGS['dynamic_encode']:.2f}s, "
             f"dynamic POST {PERFORMANCE_TIMINGS['dynamic_post']:.2f}s, "
+            f"AeroAPI lookup GETs {PERFORMANCE_TIMINGS['aeroapi_lookup']:.2f}s, "
             f"alert GET {PERFORMANCE_TIMINGS['alert_post']:.2f}s, "
             f"power GET {PERFORMANCE_TIMINGS['power_post']:.2f}s)")
     time.sleep(max(0, REFRESH_INTERVAL_SECONDS - iteration_seconds))
