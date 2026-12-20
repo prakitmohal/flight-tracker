@@ -37,6 +37,20 @@ miles:
 python3 flight-tracker.py --all
 ```
 
+## Display and chime hours
+
+The tracker uses the Raspberry Pi's local time. By default, the matrix is on
+daily from 9:00 AM to 9:00 PM. On weekdays, the proximity border still displays,
+but the chime is muted from 9:00 AM to 5:00 PM. A plane that enters the alert
+range during quiet hours will not chime later just because quiet hours end.
+
+Adjust `DISPLAY_START_TIME`, `DISPLAY_END_TIME`, `WEEKDAY_CHIME_QUIET_START`,
+and `WEEKDAY_CHIME_QUIET_END` near the top of `flight-tracker.py` to change the
+schedule. Configure the Raspberry Pi's timezone for the desired local hours.
+Set `PRODUCTION_MODE = False` near the top to ignore both schedules during
+testing; this keeps the display and proximity chime enabled at all times. The
+one-off `--flight` display also observes the daily display window in production.
+
 
 # what should I put in the airline-logos folder
 

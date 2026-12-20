@@ -234,7 +234,7 @@ void handleAlertBorder() {
     if (active) {
       frameBlank = false;
       drawAlertBorder();
-      requestChime();
+      if (server.arg("chime") == "1") requestChime();
     } else {
       present();
     }
