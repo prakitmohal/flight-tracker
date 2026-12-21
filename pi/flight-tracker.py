@@ -1,4 +1,4 @@
-import os, requests, json, time, geopy.distance, argparse, base64, datetime, re, configparser, math, routes, aircraft_names
+import os, requests, time, geopy.distance, argparse, base64, datetime, re, configparser, math, routes, aircraft_names, aeroapi
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from collections import namedtuple
 from functools import lru_cache
@@ -8,11 +8,12 @@ from pathlib import Path
 # User Configurable Settings
 
 # Proximity limit for normal display and alerts; --all only bypasses display filtering.
+# If a plane is too high don't do a loud chime, just turn the background yellow
 ALERT_DISTANCE_NM = 1.5
+HIGH_ALTITUDE_ALERT_FT = 30000
 
-# How often to refresh the display, in seconds.
-REFRESH_INTERVAL_SECONDS = 5
-SLOW_OPERATION_LOG_THRESHOLD_SECONDS = 0.25
+# Set False to disable all AeroAPI network lookups.
+AEROAPI_ENABLED = False
 
 # Set False for testing; test mode ignores the time schedules.
 PRODUCTION_MODE = False
@@ -23,19 +24,23 @@ DISPLAY_END_TIME = datetime.time(21, 0)
 WEEKDAY_CHIME_QUIET_START = datetime.time(9, 0)
 WEEKDAY_CHIME_QUIET_END = datetime.time(17, 0)
 
+# How often to refresh the display, in seconds.
+REFRESH_INTERVAL_SECONDS = 5
+SLOW_OPERATION_LOG_THRESHOLD_SECONDS = 0.25
+
 # Row positions on the 128x64 display. Change these to move a line vertically.
 FLIGHT_NUMBER_Y = 6
-ALTITUDE_HEADING_Y = 19
-ROUTE_Y = 31
-AIRLINE_Y = 43
-AIRCRAFT_Y = 56
+ALTITUDE_HEADING_Y = 18
+ROUTE_Y = 30
+AIRCRAFT_Y = 42
+AIRLINE_Y = 55
 
 ############################################################
 
 W, H = 128, 64
 FEEDER_DATA_PATH = "/data/aircraft.json"
 BOARD_URL = "http://flight-tracker.local/frame"
-LOGO_SIZE = 35
+LOGO_SIZE = 34
 NAME_FONT_SIZE = 12
 NAME_WIDTH = 124
 NAME_SCROLL_GAP = 24
@@ -47,7 +52,7 @@ ALT_HEADING_GAP = 2
 
 candidates = [
     Path("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"),
-    Path(__file__).with_name("DejaVuSansMono-Bold.ttf"), # Windows you'll need to download the font
+    Path(__file__).parent / "fonts" / "DejaVuSansMono-Bold.ttf",
 ]
 FONT = next((str(p) for p in candidates if p.exists()), None)
 
@@ -116,6 +121,13 @@ def fmt_alt(alt):
     # alt_baro can be the string "ground"
     return f"{alt:}ft" if isinstance(alt, (int, float)) else str(alt)
 
+def is_high_altitude(altitude):
+    return (
+        isinstance(altitude, (int, float))
+        and not isinstance(altitude, bool)
+        and altitude >= HIGH_ALTITUDE_ALERT_FT
+    )
+
 def fmt_distance(distance):
     if distance >= 10:
         return f"{distance:.0f}nm"
@@ -152,7 +164,7 @@ def draw_name(d, text, y):
     f = font(NAME_FONT_SIZE)
     text_width = d.textlength(text, font=f)
     if text_width <= NAME_WIDTH:
-        d.text((64, y), text, font=f, fill="white", anchor="mm")
+        d.text((63, y), text, font=f, fill="white", anchor="mm")
     else:
         d.text((2, y), text, font=f, fill="white", anchor="lm")
 
@@ -163,10 +175,15 @@ def render(m):
     d = ImageDraw.Draw(img)
     d.fontmode = "1"   # no antialiasing: crisper on an LED matrix
 
-    # Logo: top left, with a 1px white border just outside it
+    # Logo: top left, with a 1px white border around it
     logo = load_logo(m.flightNum, m.registration)
+    LOGO_COLOR = 80
+
     if logo:
-        d.rectangle((0, 0, LOGO_SIZE + 1, LOGO_SIZE + 1), outline="white")
+        d.rectangle(
+            (0, 0, LOGO_SIZE + 1, LOGO_SIZE + 1),
+            outline=(LOGO_COLOR, LOGO_COLOR, LOGO_COLOR),
+        )
         img.paste(logo, (1, 1))
 
     # Lines 1-3: right of the logo
@@ -191,7 +208,7 @@ def render(m):
 
     # Route stays right of the logo; airline and aircraft names are centered.
     if m.origin:
-        route = f"{m.origin}-{m.destination}"
+        route = f"{m.origin}—{m.destination}"
         d.text((tx, ROUTE_Y), route,
                font=fit_font(d, route, text_w), fill="white", anchor="lm")
 
@@ -368,13 +385,14 @@ def send_dynamic_region(img, box):
     PERFORMANCE_TIMINGS["dynamic_post"] += time.monotonic() - started
 
 
-def set_alert_border(active, chime_allowed):
+def set_alert_border(active, chime_allowed, high_altitude=False):
     url = boardUrl.replace("/frame", "/alert")
     BOARD_SESSION.get(
         url,
         params={
             "active": "1" if active else "0",
             "chime": "1" if chime_allowed else "0",
+            "color": "yellow" if high_altitude else "red",
         },
         timeout=5,
     ).raise_for_status()
@@ -383,6 +401,12 @@ def set_display_power(active):
     url = boardUrl.replace("/frame", "/do")
     BOARD_SESSION.get(
         url, params={"c": "on" if active else "off"}, timeout=5
+    ).raise_for_status()
+
+def send_heartbeat(display_active):
+    url = boardUrl.replace("/frame", "/heartbeat")
+    BOARD_SESSION.get(
+        url, params={"on": "1" if display_active else "0"}, timeout=5
     ).raise_for_status()
 
 def blank_screen():
@@ -397,10 +421,7 @@ def display_flight_once(message, display_duration=0):
     print(message)
 
     try:
-        if display_duration:
-            show_message(message, display_duration)
-        else:
-            send_frame(render(message))
+        show_message(message, display_duration)
     except requests.RequestException as e:
         print("Board update failed:", e)
 
@@ -408,11 +429,13 @@ def display_flight_once(message, display_duration=0):
 key_config = configparser.ConfigParser()
 key_config.read("keys.ini")
 k = key_config["settings"]
+AEROAPI_KEY = k.get("aeroApiKey", "").strip()
+AEROAPI_QUOTA = k.get("aeroApiQuota", "").strip()
 
 feederUrl = "http://" + k["localIp"] + FEEDER_DATA_PATH
 lat = float(k["lat"])
 lon = float(k["lon"])
-boardUrl = BOARD_URL
+boardUrl = k.get("boardUrl", BOARD_URL).strip() or BOARD_URL
 
 myCoords = (lat,lon)
 Plane = namedtuple("Plane",["flightNum","distance","altitude","aircraft","airline","lat","lon","track","registration"])
@@ -485,6 +508,7 @@ if args.flight:
     origin, destination = routes.lookup_route(
         callsign, aircraft_data["lat"], aircraft_data["lon"],
         aircraft_data.get("track"))
+    origin, destination = routes.apply_overrides(origin, destination)
     distance = round(geopy.distance.distance(
         myCoords, (aircraft_data["lat"], aircraft_data["lon"])).nm, 1)
     message = Message(
@@ -525,7 +549,9 @@ if args.flight:
 
 displayed_flight_key = None
 last_display_signature = None
-alert_active = None
+alert_state = None
+aeroapi_alert_active = False
+aeroapi_routes = {}
 display_power_active = None
 
 while(1):
@@ -542,12 +568,21 @@ while(1):
         "dynamic_encode": 0.0,
         "dynamic_post": 0.0,
         "alert_post": 0.0,
+        "aeroapi_lookup": 0.0,
         "power_post": 0.0,
+        "heartbeat_post": 0.0,
     })
 
     current_time = datetime.datetime.now()
     display_scheduled = is_display_scheduled(current_time)
     chime_scheduled = is_chime_scheduled(current_time)
+
+    heartbeat_started = time.monotonic()
+    try:
+        send_heartbeat(display_scheduled)
+    except requests.RequestException as e:
+        print("Board heartbeat failed:", e)
+    PERFORMANCE_TIMINGS["heartbeat_post"] = time.monotonic() - heartbeat_started
 
     if display_scheduled != display_power_active:
         if not display_scheduled:
@@ -571,7 +606,16 @@ while(1):
     
     # Load data into the program
     fetch_started = time.monotonic()
-    data = FEEDER_SESSION.get(feederUrl).json()
+    try:
+        response = FEEDER_SESSION.get(feederUrl, timeout=10)
+        response.raise_for_status()
+        data = response.json()
+    except (requests.RequestException, ValueError) as e:
+        print("Could not read aircraft feeder:", e)
+        time.sleep(max(
+            0, REFRESH_INTERVAL_SECONDS - (time.monotonic() - iteration_started)
+        ))
+        continue
     fetch_seconds = time.monotonic() - fetch_started
 
     scan_started = time.monotonic()
@@ -581,7 +625,9 @@ while(1):
         if 'lat' in data['aircraft'][x] and 'alt_baro' in data['aircraft'][x]:
  
             # create a list of flight numbers, distance from myself, and altitude
-            flightNum = data['aircraft'][x].get('flight','').strip()
+            flightNum = (data['aircraft'][x].get('flight') or '').strip()
+            if not flightNum:
+                flightNum = (data['aircraft'][x].get('r') or '').strip()
 
             dataCoords = (data['aircraft'][x]['lat'],data['aircraft'][x]['lon'])
             distance = round(geopy.distance.distance(myCoords,dataCoords).nm,1)
@@ -628,20 +674,62 @@ while(1):
         selected_plane is not None
         and flight_key(selected_plane) != displayed_flight_key
     )
+    high_altitude_alert = (
+        nearby and closest is not None and is_high_altitude(closest.altitude)
+    )
 
     scan_seconds = time.monotonic() - scan_started
-    alert_started = time.monotonic()
+    present_flight_keys = {flight_key(plane) for plane in flightData}
+    aeroapi_routes = {
+        key: route for key, route in aeroapi_routes.items()
+        if key in present_flight_keys
+    }
+
     border_active = nearby and display_scheduled
-    if border_active != alert_active:
+    high_altitude_alert = border_active and high_altitude_alert
+    if (
+        AEROAPI_ENABLED
+        and border_active
+        and not high_altitude_alert
+        and not aeroapi_alert_active
+    ):
+        aeroapi_started = time.monotonic()
+        try:
+            if selected_plane is not None:
+                route_key = flight_key(selected_plane)
+                if route_key not in aeroapi_routes:
+                    aeroapi_route = aeroapi.lookup_route_if_allowed(
+                        AEROAPI_KEY,
+                        AEROAPI_QUOTA,
+                        selected_plane.flightNum,
+                        selected_plane.registration,
+                    )
+                    if aeroapi_route is not None:
+                        aeroapi_routes[route_key] = aeroapi_route
+        except (requests.RequestException, ValueError) as e:
+            print("AeroAPI lookup failed:", e)
+        PERFORMANCE_TIMINGS["aeroapi_lookup"] = time.monotonic() - aeroapi_started
+    aeroapi_alert_active = (
+        AEROAPI_ENABLED and border_active and not high_altitude_alert
+    )
+
+    alert_started = time.monotonic()
+    next_alert_state = (
+        "high_altitude" if high_altitude_alert
+        else "normal" if border_active
+        else "off"
+    )
+    if next_alert_state != alert_state:
         try:
             set_alert_border(
                 border_active,
-                border_active and chime_scheduled,
+                border_active and chime_scheduled and not high_altitude_alert,
+                high_altitude_alert,
             )
         except requests.RequestException as e:
             print("Board proximity alert failed:", e)
         else:
-            alert_active = border_active
+            alert_state = next_alert_state
     PERFORMANCE_TIMINGS["alert_post"] = time.monotonic() - alert_started
 
     display_started = time.monotonic()
@@ -651,11 +739,19 @@ while(1):
         destination = ""
 
         if flightNum:
-            route_started = time.monotonic()
-            origin, destination = routes.lookup_route(
-                flightNum, selected_plane.lat, selected_plane.lon,
-                selected_plane.track)
-            PERFORMANCE_TIMINGS["route"] = time.monotonic() - route_started
+            aeroapi_route = (
+                None if high_altitude_alert or not AEROAPI_ENABLED
+                else aeroapi_routes.get(flight_key(selected_plane))
+            )
+            if aeroapi_route is not None:
+                origin, destination = aeroapi_route
+            else:
+                route_started = time.monotonic()
+                origin, destination = routes.lookup_route(
+                    flightNum, selected_plane.lat, selected_plane.lon,
+                    selected_plane.track)
+                PERFORMANCE_TIMINGS["route"] = time.monotonic() - route_started
+            origin, destination = routes.apply_overrides(origin, destination)
 
         message = Message(
             flightNum, selected_plane.altitude, selected_plane.airline,
@@ -663,55 +759,60 @@ while(1):
             selected_plane.track, selected_plane.registration,
             selected_plane.distance)
 
-        if restart_marquee:
-            print("\nGathering info on flight", flightNum)
-            show_message(message)
-            displayed_flight_key = flight_key(selected_plane)
-            last_display_signature = display_signature(message)
-        else:
-            signature = display_signature(message)
-            if signature != last_display_signature:
-                frame = render(message)
-                if (
-                    last_display_signature is None
-                    or signature[1] != last_display_signature[1]
-                    or signature[6:] != last_display_signature[6:]
-                ):
-                    send_frame(frame, preserve_marquee=True)
-                else:
-                    flight_line_changed = (
-                        signature[0] != last_display_signature[0]
-                        or signature[2] != last_display_signature[2]
-                    )
-                    altitude_heading_changed = (
-                        signature[3:5] != last_display_signature[3:5]
-                    )
-                    route_changed = signature[5] != last_display_signature[5]
-                    if route_changed and (
-                        flight_line_changed or altitude_heading_changed
+        try:
+            if restart_marquee:
+                print("\nGathering info on flight", flightNum)
+                show_message(message)
+                displayed_flight_key = flight_key(selected_plane)
+                last_display_signature = display_signature(message)
+            else:
+                signature = display_signature(message)
+                if signature != last_display_signature:
+                    frame = render(message)
+                    if (
+                        last_display_signature is None
+                        or signature[1] != last_display_signature[1]
+                        or signature[6:] != last_display_signature[6:]
                     ):
-                        send_dynamic_region(
-                            frame,
-                            (DYNAMIC_TEXT_X, 0, W, ROUTE_Y - 5),
+                        send_frame(frame, preserve_marquee=True)
+                    else:
+                        flight_line_changed = (
+                            signature[0] != last_display_signature[0]
+                            or signature[2] != last_display_signature[2]
                         )
-                        send_region(
-                            frame,
-                            (DYNAMIC_TEXT_X, ROUTE_Y - 5, W, ROUTE_REGION_BOTTOM),
+                        altitude_heading_changed = (
+                            signature[3:5] != last_display_signature[3:5]
                         )
-                    elif route_changed:
-                        send_region(
-                            frame,
-                            (
-                                DYNAMIC_TEXT_X, ROUTE_Y - 5,
-                                W, ROUTE_REGION_BOTTOM,
-                            ),
-                        )
-                    elif flight_line_changed or altitude_heading_changed:
-                        send_dynamic_region(
-                            frame,
-                            (DYNAMIC_TEXT_X, 0, W, ROUTE_Y - 5),
-                        )
-                last_display_signature = signature
+                        route_changed = signature[5] != last_display_signature[5]
+                        if route_changed and (
+                            flight_line_changed or altitude_heading_changed
+                        ):
+                            send_dynamic_region(
+                                frame,
+                                (DYNAMIC_TEXT_X, 0, W, ROUTE_Y - 5),
+                            )
+                            send_region(
+                                frame,
+                                (DYNAMIC_TEXT_X, ROUTE_Y - 5, W, ROUTE_REGION_BOTTOM),
+                            )
+                        elif route_changed:
+                            send_region(
+                                frame,
+                                (
+                                    DYNAMIC_TEXT_X, ROUTE_Y - 5,
+                                    W, ROUTE_REGION_BOTTOM,
+                                ),
+                            )
+                        elif flight_line_changed or altitude_heading_changed:
+                            send_dynamic_region(
+                                frame,
+                                (DYNAMIC_TEXT_X, 0, W, ROUTE_Y - 5),
+                            )
+                    last_display_signature = signature
+        except requests.RequestException as e:
+            print("Board update failed:", e)
+            displayed_flight_key = None
+            last_display_signature = None
     elif display_scheduled and last_display_signature is not None and blank_screen():
         displayed_flight_key = None
         last_display_signature = None
@@ -749,7 +850,9 @@ while(1):
             f"region POST {PERFORMANCE_TIMINGS['region_post']:.2f}s, "
             f"dynamic encode {PERFORMANCE_TIMINGS['dynamic_encode']:.2f}s, "
             f"dynamic POST {PERFORMANCE_TIMINGS['dynamic_post']:.2f}s, "
+            f"AeroAPI lookup GETs {PERFORMANCE_TIMINGS['aeroapi_lookup']:.2f}s, "
             f"alert GET {PERFORMANCE_TIMINGS['alert_post']:.2f}s, "
-            f"power GET {PERFORMANCE_TIMINGS['power_post']:.2f}s)")
+            f"power GET {PERFORMANCE_TIMINGS['power_post']:.2f}s, "
+            f"heartbeat GET {PERFORMANCE_TIMINGS['heartbeat_post']:.2f}s)")
     time.sleep(max(0, REFRESH_INTERVAL_SECONDS - iteration_seconds))
 

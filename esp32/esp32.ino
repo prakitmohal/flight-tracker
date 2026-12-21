@@ -10,18 +10,19 @@
 #include "audio.h"
 
 // ---- EDIT THESE ----
+
 const char* HOSTNAME = "flight-tracker";
 const bool  FLIP_180 = true;   // the way my cables are, it's easier to mount this upside down and fix it in code
+#define MARQUEE_INTERVAL_MS (1000 / 20) // number of pixels/second. lower the demonimator to make it scroll slower
+#define PYTHON_HEARTBEAT_TIMEOUT_MS 60000UL
+
 // --------------------
 
 #define PANEL_W     128
 #define PANEL_H     64
 #define PANEL_CHAIN 1
 #define TOTAL_W     (PANEL_W * PANEL_CHAIN)
-#define NAME_TOP    38
-#define NAME_H      (PANEL_H - NAME_TOP)
 #define MAX_MARQUEE_WIDTH 4096
-#define MARQUEE_INTERVAL_MS (1000 / 20) // number of pixels/second. lower the demonimator to make it slower
 #define MARQUEE_STALL_LOG_THRESHOLD_MS 150
 #define IMG_W       32
 #define IMG_H       32
@@ -34,6 +35,8 @@ WebServer server(80);
 Preferences prefs;
 
 bool isOn = true;
+unsigned long lastPythonHeartbeat = 0;
+bool pythonHeartbeatTimedOut = false;
 uint8_t level = 60;
 Mode mode = MODE_COLOR;
 uint16_t fillColor = 0x07E0;            // green (RGB565)
@@ -41,6 +44,7 @@ uint16_t imgBuf[IMG_W * IMG_H];
 bool hasImage = false;
 bool frameBlank = false;   // true when the last Pi frame was all black
 bool alertBorderActive = false;
+bool alertBorderYellow = false;
 
 struct MarqueeMask {
   uint8_t *bitmap;
@@ -62,14 +66,16 @@ void applyPower() {
 void drawAlertBorder() {
   if (!alertBorderActive) return;
 
-  uint16_t red = display->color565(255, 0, 0);
+  uint16_t borderColor = alertBorderYellow
+    ? display->color565(255, 255, 0)
+    : display->color565(255, 0, 0);
   for (int x = 0; x < TOTAL_W; x++) {
-    display->drawPixel(x, 0, red);
-    display->drawPixel(x, PANEL_H - 1, red);
+    display->drawPixel(x, 0, borderColor);
+    display->drawPixel(x, PANEL_H - 1, borderColor);
   }
   for (int y = 1; y < PANEL_H - 1; y++) {
-    display->drawPixel(0, y, red);
-    display->drawPixel(TOTAL_W - 1, y, red);
+    display->drawPixel(0, y, borderColor);
+    display->drawPixel(TOTAL_W - 1, y, borderColor);
   }
 }
 
@@ -128,7 +134,19 @@ void drawMarqueeMask(const MarqueeMask &mask) {
 void renderMarquees() {
   drawMarqueeMask(airlineMarquee);
   drawMarqueeMask(aircraftMarquee);
-  presentRegion(0, NAME_TOP, TOTAL_W, NAME_H);
+
+  int top = PANEL_H;
+  int bottom = 0;
+  if (airlineMarquee.bitmap && airlineMarquee.height) {
+    top = airlineMarquee.top;
+    bottom = airlineMarquee.top + airlineMarquee.height;
+  }
+  if (aircraftMarquee.bitmap && aircraftMarquee.height) {
+    if (aircraftMarquee.top < top) top = aircraftMarquee.top;
+    int aircraftBottom = aircraftMarquee.top + aircraftMarquee.height;
+    if (aircraftBottom > bottom) bottom = aircraftBottom;
+  }
+  if (top < bottom) presentRegion(0, top, TOTAL_W, bottom - top);
 }
 
 void updateMarquees() {
@@ -238,12 +256,16 @@ void handleCommand() {
 
 void handleAlertBorder() {
   bool active = server.arg("active") == "1";
-  if (active != alertBorderActive) {
+  bool wasActive = alertBorderActive;
+  bool yellow = active && server.arg("color") == "yellow";
+  bool colorChanged = active && yellow != alertBorderYellow;
+  if (active != alertBorderActive || colorChanged) {
     alertBorderActive = active;
+    alertBorderYellow = yellow;
     if (active) {
       frameBlank = false;
       drawAlertBorder();
-      if (server.arg("chime") == "1") requestChime();
+      if (!wasActive && server.arg("chime") == "1") requestChime();
     } else {
       present();
     }
@@ -380,6 +402,13 @@ static size_t marqueeBytes(uint16_t width, uint8_t height) {
   return ((width + 7) / 8) * height;
 }
 
+static bool validMarquee(long width, long top, long height) {
+  return width == 0 ? top == 0 && height == 0 :
+      width > 0 && width <= MAX_MARQUEE_WIDTH &&
+      top >= 0 && top < PANEL_H && height > 0 &&
+      height <= PANEL_H - top;
+}
+
 static void decodeHexBytes(const char *&hex, uint8_t *output, size_t count) {
   for (size_t i = 0; i < count; i++) {
     output[i] = (hexVal(hex[0]) << 4) | hexVal(hex[1]);
@@ -395,10 +424,8 @@ void handleMarquee() {
   long ct = server.arg("ct").toInt();
   long ch = server.arg("ch").toInt();
 
-  bool airlineValid = aw == 0 ? at == 0 && ah == 0 :
-      aw > 0 && aw <= MAX_MARQUEE_WIDTH && at >= NAME_TOP && ah > 0 && at + ah <= PANEL_H;
-  bool aircraftValid = cw == 0 ? ct == 0 && ch == 0 :
-      cw > 0 && cw <= MAX_MARQUEE_WIDTH && ct >= NAME_TOP && ch > 0 && ct + ch <= PANEL_H;
+  bool airlineValid = validMarquee(aw, at, ah);
+  bool aircraftValid = validMarquee(cw, ct, ch);
   if (!airlineValid || !aircraftValid || (aw == 0 && cw == 0)) {
     server.send(400, "text/plain", "Bad marquee dimensions");
     return;
@@ -454,6 +481,16 @@ void handleVolume() {
   server.send(200, "text/plain", String(chimeVolume));
 }
 
+void handleHeartbeat() {
+  lastPythonHeartbeat = millis();
+  if (pythonHeartbeatTimedOut) {
+    isOn = server.arg("on") == "1";
+    applyPower();
+    pythonHeartbeatTimedOut = false;
+  }
+  server.send(200, "text/plain", "ok");
+}
+
 void handleStatus() {
   const char* m = "blank";
   switch (mode) {
@@ -507,6 +544,7 @@ void setup() {
   server.on("/region", HTTP_POST, handleRegion);
   server.on("/dynamic", HTTP_POST, handleDynamicRegion);
   server.on("/marquee", HTTP_POST, handleMarquee);
+  server.on("/heartbeat", handleHeartbeat);
   server.on("/", []() { server.send_P(200, "text/html", PAGE); });
   server.on("/do", handleCommand);
   server.on("/color", handleColor);
@@ -525,10 +563,19 @@ void setup() {
   prefs.begin("matrix", false);
   chimeVolume = prefs.getUChar("vol", 55);
   prefs.end();
-  audioBegin();}
+  audioBegin();
+  lastPythonHeartbeat = millis();
+}
 
 void loop() {
   server.handleClient();
   ArduinoOTA.handle();
   updateMarquees();
+  if (!pythonHeartbeatTimedOut &&
+      millis() - lastPythonHeartbeat >= PYTHON_HEARTBEAT_TIMEOUT_MS) {
+    isOn = false;
+    applyPower();
+    pythonHeartbeatTimedOut = true;
+    Serial.println("Python heartbeat timed out; display powered off");
+  }
 }
