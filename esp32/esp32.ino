@@ -10,18 +10,18 @@
 #include "audio.h"
 
 // ---- EDIT THESE ----
+
 const char* HOSTNAME = "flight-tracker";
 const bool  FLIP_180 = true;   // the way my cables are, it's easier to mount this upside down and fix it in code
+#define MARQUEE_INTERVAL_MS (1000 / 20) // number of pixels/second. lower the demonimator to make it scroll slower
+
 // --------------------
 
 #define PANEL_W     128
 #define PANEL_H     64
 #define PANEL_CHAIN 1
 #define TOTAL_W     (PANEL_W * PANEL_CHAIN)
-#define NAME_TOP    38
-#define NAME_H      (PANEL_H - NAME_TOP)
 #define MAX_MARQUEE_WIDTH 4096
-#define MARQUEE_INTERVAL_MS (1000 / 20) // number of pixels/second. lower the demonimator to make it slower
 #define MARQUEE_STALL_LOG_THRESHOLD_MS 150
 #define IMG_W       32
 #define IMG_H       32
@@ -128,7 +128,19 @@ void drawMarqueeMask(const MarqueeMask &mask) {
 void renderMarquees() {
   drawMarqueeMask(airlineMarquee);
   drawMarqueeMask(aircraftMarquee);
-  presentRegion(0, NAME_TOP, TOTAL_W, NAME_H);
+
+  int top = PANEL_H;
+  int bottom = 0;
+  if (airlineMarquee.bitmap && airlineMarquee.height) {
+    top = airlineMarquee.top;
+    bottom = airlineMarquee.top + airlineMarquee.height;
+  }
+  if (aircraftMarquee.bitmap && aircraftMarquee.height) {
+    if (aircraftMarquee.top < top) top = aircraftMarquee.top;
+    int aircraftBottom = aircraftMarquee.top + aircraftMarquee.height;
+    if (aircraftBottom > bottom) bottom = aircraftBottom;
+  }
+  if (top < bottom) presentRegion(0, top, TOTAL_W, bottom - top);
 }
 
 void updateMarquees() {
@@ -380,6 +392,13 @@ static size_t marqueeBytes(uint16_t width, uint8_t height) {
   return ((width + 7) / 8) * height;
 }
 
+static bool validMarquee(long width, long top, long height) {
+  return width == 0 ? top == 0 && height == 0 :
+      width > 0 && width <= MAX_MARQUEE_WIDTH &&
+      top >= 0 && top < PANEL_H && height > 0 &&
+      height <= PANEL_H - top;
+}
+
 static void decodeHexBytes(const char *&hex, uint8_t *output, size_t count) {
   for (size_t i = 0; i < count; i++) {
     output[i] = (hexVal(hex[0]) << 4) | hexVal(hex[1]);
@@ -395,10 +414,8 @@ void handleMarquee() {
   long ct = server.arg("ct").toInt();
   long ch = server.arg("ch").toInt();
 
-  bool airlineValid = aw == 0 ? at == 0 && ah == 0 :
-      aw > 0 && aw <= MAX_MARQUEE_WIDTH && at >= NAME_TOP && ah > 0 && at + ah <= PANEL_H;
-  bool aircraftValid = cw == 0 ? ct == 0 && ch == 0 :
-      cw > 0 && cw <= MAX_MARQUEE_WIDTH && ct >= NAME_TOP && ch > 0 && ct + ch <= PANEL_H;
+  bool airlineValid = validMarquee(aw, at, ah);
+  bool aircraftValid = validMarquee(cw, ct, ch);
   if (!airlineValid || !aircraftValid || (aw == 0 && cw == 0)) {
     server.send(400, "text/plain", "Bad marquee dimensions");
     return;

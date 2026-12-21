@@ -24,18 +24,19 @@ WEEKDAY_CHIME_QUIET_START = datetime.time(9, 0)
 WEEKDAY_CHIME_QUIET_END = datetime.time(17, 0)
 
 # Row positions on the 128x64 display. Change these to move a line vertically.
-FLIGHT_NUMBER_Y = 7
-ALTITUDE_HEADING_Y = 19
-ROUTE_Y = 31
-AIRLINE_Y = 43
-AIRCRAFT_Y = 56
+FLIGHT_NUMBER_Y = 6
+ALTITUDE_HEADING_Y = 18
+ROUTE_Y = 30
+AIRCRAFT_Y = 42
+AIRLINE_Y = 54
+
 
 ############################################################
 
 W, H = 128, 64
 FEEDER_DATA_PATH = "/data/aircraft.json"
 BOARD_URL = "http://flight-tracker.local/frame"
-LOGO_SIZE = 35
+LOGO_SIZE = 34
 NAME_FONT_SIZE = 12
 NAME_WIDTH = 124
 NAME_SCROLL_GAP = 24
@@ -402,10 +403,7 @@ def display_flight_once(message, display_duration=0):
     print(message)
 
     try:
-        if display_duration:
-            show_message(message, display_duration)
-        else:
-            send_frame(render(message))
+        show_message(message, display_duration)
     except requests.RequestException as e:
         print("Board update failed:", e)
 
