@@ -66,6 +66,12 @@ Set `PRODUCTION_MODE = False` near the top to ignore both schedules during
 testing; this keeps the display and proximity chime enabled at all times. The
 one-off `--flight` display also observes the daily display window in production.
 
+## Route airport-code overrides
+
+Add a `routeOverride.csv` file in the `pi` directory with `code,override`
+columns to replace airport codes in displayed routes. For example,
+`JFK,NYC` displays `NYC` instead of `JFK`. Overrides apply to routes from both
+the local route data and AeroAPI.
 
 # what should I put in the airline-logos folder
 

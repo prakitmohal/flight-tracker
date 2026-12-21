@@ -2,11 +2,15 @@ import csv, glob, math, os, subprocess, time
 import geopy.distance
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "standing-data")
+ROUTE_OVERRIDE_FILE = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "routeOverride.csv"
+)
 REPO_URL = "https://github.com/vradarserver/standing-data.git"
 REFRESH_SECONDS = 24 * 3600
 
 _airports = {}     # ICAO code -> (iata, lat, lon)
 _routes = {}       # airline code -> {callsign: [airport-code strings]}
+_route_overrides = {}
 _last_pull = 0
 
 def _pull():
@@ -41,6 +45,35 @@ def _load_airports():
                     continue
     print(f"Loaded {len(_airports)} airports")
 
+def _load_route_overrides():
+    _route_overrides.clear()
+    try:
+        with open(ROUTE_OVERRIDE_FILE, newline="", encoding="utf-8-sig") as f:
+            reader = csv.DictReader(f)
+            columns = {
+                name.strip().lower(): name
+                for name in (reader.fieldnames or [])
+            }
+            if "code" not in columns or "override" not in columns:
+                raise ValueError(
+                    f"{ROUTE_OVERRIDE_FILE} must have code and override columns"
+                )
+            for row in reader:
+                code = (row.get(columns["code"]) or "").strip().upper()
+                override = (row.get(columns["override"]) or "").strip().upper()
+                if code and override:
+                    _route_overrides[code] = override
+    except FileNotFoundError:
+        return
+    print(f"Loaded {len(_route_overrides)} route overrides")
+
+def apply_overrides(origin, destination):
+    """Apply configured display-code overrides to a route."""
+    return (
+        _route_overrides.get((origin or "").strip().upper(), origin),
+        _route_overrides.get((destination or "").strip().upper(), destination),
+    )
+
 def _load_airline(code):
     if code in _routes:
         return _routes[code]
@@ -61,6 +94,7 @@ def init():
     _pull()
     _last_pull = time.time()
     _load_airports()
+    _load_route_overrides()
     _routes.clear()
 
 def _nm(a, b):

@@ -28,7 +28,7 @@ FLIGHT_NUMBER_Y = 6
 ALTITUDE_HEADING_Y = 18
 ROUTE_Y = 30
 AIRCRAFT_Y = 42
-AIRLINE_Y = 54
+AIRLINE_Y = 55
 
 
 ############################################################
@@ -153,7 +153,7 @@ def draw_name(d, text, y):
     f = font(NAME_FONT_SIZE)
     text_width = d.textlength(text, font=f)
     if text_width <= NAME_WIDTH:
-        d.text((64, y), text, font=f, fill="white", anchor="mm")
+        d.text((63, y), text, font=f, fill="white", anchor="mm")
     else:
         d.text((2, y), text, font=f, fill="white", anchor="lm")
 
@@ -197,7 +197,7 @@ def render(m):
 
     # Route stays right of the logo; airline and aircraft names are centered.
     if m.origin:
-        route = f"{m.origin}-{m.destination}"
+        route = f"{m.origin}—{m.destination}"
         d.text((tx, ROUTE_Y), route,
                font=fit_font(d, route, text_w), fill="white", anchor="lm")
 
@@ -391,6 +391,12 @@ def set_display_power(active):
         url, params={"c": "on" if active else "off"}, timeout=5
     ).raise_for_status()
 
+def send_heartbeat(display_active):
+    url = boardUrl.replace("/frame", "/heartbeat")
+    BOARD_SESSION.get(
+        url, params={"on": "1" if display_active else "0"}, timeout=5
+    ).raise_for_status()
+
 def blank_screen():
     try:
         send_frame(Image.new("RGB", (W, H), "black"))
@@ -490,6 +496,7 @@ if args.flight:
     origin, destination = routes.lookup_route(
         callsign, aircraft_data["lat"], aircraft_data["lon"],
         aircraft_data.get("track"))
+    origin, destination = routes.apply_overrides(origin, destination)
     distance = round(geopy.distance.distance(
         myCoords, (aircraft_data["lat"], aircraft_data["lon"])).nm, 1)
     message = Message(
@@ -551,11 +558,19 @@ while(1):
         "alert_post": 0.0,
         "aeroapi_lookup": 0.0,
         "power_post": 0.0,
+        "heartbeat_post": 0.0,
     })
 
     current_time = datetime.datetime.now()
     display_scheduled = is_display_scheduled(current_time)
     chime_scheduled = is_chime_scheduled(current_time)
+
+    heartbeat_started = time.monotonic()
+    try:
+        send_heartbeat(display_scheduled)
+    except requests.RequestException as e:
+        print("Board heartbeat failed:", e)
+    PERFORMANCE_TIMINGS["heartbeat_post"] = time.monotonic() - heartbeat_started
 
     if display_scheduled != display_power_active:
         if not display_scheduled:
@@ -579,7 +594,16 @@ while(1):
     
     # Load data into the program
     fetch_started = time.monotonic()
-    data = FEEDER_SESSION.get(feederUrl).json()
+    try:
+        response = FEEDER_SESSION.get(feederUrl, timeout=10)
+        response.raise_for_status()
+        data = response.json()
+    except (requests.RequestException, ValueError) as e:
+        print("Could not read aircraft feeder:", e)
+        time.sleep(max(
+            0, REFRESH_INTERVAL_SECONDS - (time.monotonic() - iteration_started)
+        ))
+        continue
     fetch_seconds = time.monotonic() - fetch_started
 
     scan_started = time.monotonic()
@@ -695,6 +719,7 @@ while(1):
                     flightNum, selected_plane.lat, selected_plane.lon,
                     selected_plane.track)
                 PERFORMANCE_TIMINGS["route"] = time.monotonic() - route_started
+            origin, destination = routes.apply_overrides(origin, destination)
 
         message = Message(
             flightNum, selected_plane.altitude, selected_plane.airline,
@@ -795,6 +820,7 @@ while(1):
             f"dynamic POST {PERFORMANCE_TIMINGS['dynamic_post']:.2f}s, "
             f"AeroAPI lookup GETs {PERFORMANCE_TIMINGS['aeroapi_lookup']:.2f}s, "
             f"alert GET {PERFORMANCE_TIMINGS['alert_post']:.2f}s, "
-            f"power GET {PERFORMANCE_TIMINGS['power_post']:.2f}s)")
+            f"power GET {PERFORMANCE_TIMINGS['power_post']:.2f}s, "
+            f"heartbeat GET {PERFORMANCE_TIMINGS['heartbeat_post']:.2f}s)")
     time.sleep(max(0, REFRESH_INTERVAL_SECONDS - iteration_seconds))
 

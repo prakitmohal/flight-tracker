@@ -14,6 +14,7 @@
 const char* HOSTNAME = "flight-tracker";
 const bool  FLIP_180 = true;   // the way my cables are, it's easier to mount this upside down and fix it in code
 #define MARQUEE_INTERVAL_MS (1000 / 20) // number of pixels/second. lower the demonimator to make it scroll slower
+#define PYTHON_HEARTBEAT_TIMEOUT_MS 60000UL
 
 // --------------------
 
@@ -34,6 +35,8 @@ WebServer server(80);
 Preferences prefs;
 
 bool isOn = true;
+unsigned long lastPythonHeartbeat = 0;
+bool pythonHeartbeatTimedOut = false;
 uint8_t level = 60;
 Mode mode = MODE_COLOR;
 uint16_t fillColor = 0x07E0;            // green (RGB565)
@@ -471,6 +474,16 @@ void handleVolume() {
   server.send(200, "text/plain", String(chimeVolume));
 }
 
+void handleHeartbeat() {
+  lastPythonHeartbeat = millis();
+  if (pythonHeartbeatTimedOut) {
+    isOn = server.arg("on") == "1";
+    applyPower();
+    pythonHeartbeatTimedOut = false;
+  }
+  server.send(200, "text/plain", "ok");
+}
+
 void handleStatus() {
   const char* m = "blank";
   switch (mode) {
@@ -524,6 +537,7 @@ void setup() {
   server.on("/region", HTTP_POST, handleRegion);
   server.on("/dynamic", HTTP_POST, handleDynamicRegion);
   server.on("/marquee", HTTP_POST, handleMarquee);
+  server.on("/heartbeat", handleHeartbeat);
   server.on("/", []() { server.send_P(200, "text/html", PAGE); });
   server.on("/do", handleCommand);
   server.on("/color", handleColor);
@@ -542,10 +556,19 @@ void setup() {
   prefs.begin("matrix", false);
   chimeVolume = prefs.getUChar("vol", 55);
   prefs.end();
-  audioBegin();}
+  audioBegin();
+  lastPythonHeartbeat = millis();
+}
 
 void loop() {
   server.handleClient();
   ArduinoOTA.handle();
   updateMarquees();
+  if (!pythonHeartbeatTimedOut &&
+      millis() - lastPythonHeartbeat >= PYTHON_HEARTBEAT_TIMEOUT_MS) {
+    isOn = false;
+    applyPower();
+    pythonHeartbeatTimedOut = true;
+    Serial.println("Python heartbeat timed out; display powered off");
+  }
 }
