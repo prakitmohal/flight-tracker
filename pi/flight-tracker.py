@@ -532,8 +532,7 @@ displayed_flight_key = None
 last_display_signature = None
 alert_active = None
 aeroapi_alert_active = False
-aeroapi_route_key = None
-aeroapi_route = None
+aeroapi_routes = {}
 display_power_active = None
 
 while(1):
@@ -641,21 +640,27 @@ while(1):
     )
 
     scan_seconds = time.monotonic() - scan_started
+    present_flight_keys = {flight_key(plane) for plane in flightData}
+    aeroapi_routes = {
+        key: route for key, route in aeroapi_routes.items()
+        if key in present_flight_keys
+    }
+
     border_active = nearby and display_scheduled
-    if not border_active:
-        aeroapi_route_key = None
-        aeroapi_route = None
     if border_active and not aeroapi_alert_active:
         aeroapi_started = time.monotonic()
         try:
-            aeroapi_route = aeroapi.lookup_route_if_allowed(
-                AEROAPI_KEY,
-                AEROAPI_QUOTA,
-                selected_plane.flightNum,
-                selected_plane.registration,
-            )
-            if aeroapi_route is not None:
-                aeroapi_route_key = flight_key(selected_plane)
+            if selected_plane is not None:
+                route_key = flight_key(selected_plane)
+                if route_key not in aeroapi_routes:
+                    aeroapi_route = aeroapi.lookup_route_if_allowed(
+                        AEROAPI_KEY,
+                        AEROAPI_QUOTA,
+                        selected_plane.flightNum,
+                        selected_plane.registration,
+                    )
+                    if aeroapi_route is not None:
+                        aeroapi_routes[route_key] = aeroapi_route
         except (requests.RequestException, ValueError) as e:
             print("AeroAPI lookup failed:", e)
         PERFORMANCE_TIMINGS["aeroapi_lookup"] = time.monotonic() - aeroapi_started
@@ -681,10 +686,8 @@ while(1):
         destination = ""
 
         if flightNum:
-            if (
-                aeroapi_route_key == flight_key(selected_plane)
-                and aeroapi_route is not None
-            ):
+            aeroapi_route = aeroapi_routes.get(flight_key(selected_plane))
+            if aeroapi_route is not None:
                 origin, destination = aeroapi_route
             else:
                 route_started = time.monotonic()
