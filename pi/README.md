@@ -66,6 +66,9 @@ Set `PRODUCTION_MODE = False` near the top to ignore both schedules during
 testing; this keeps the display and proximity chime enabled at all times. The
 one-off `--flight` display also observes the daily display window in production.
 
+Set `AEROAPI_ENABLED = False` near the top of `flight-tracker.py` to disable all
+AeroAPI lookups. Local standing-data route lookup remains available.
+
 ## Route airport-code overrides
 
 Add a `routeOverride.csv` file in the `pi` directory with `code,override`

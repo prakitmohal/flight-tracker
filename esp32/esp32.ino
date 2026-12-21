@@ -44,6 +44,7 @@ uint16_t imgBuf[IMG_W * IMG_H];
 bool hasImage = false;
 bool frameBlank = false;   // true when the last Pi frame was all black
 bool alertBorderActive = false;
+bool alertBorderYellow = false;
 
 struct MarqueeMask {
   uint8_t *bitmap;
@@ -65,14 +66,16 @@ void applyPower() {
 void drawAlertBorder() {
   if (!alertBorderActive) return;
 
-  uint16_t red = display->color565(255, 0, 0);
+  uint16_t borderColor = alertBorderYellow
+    ? display->color565(255, 255, 0)
+    : display->color565(255, 0, 0);
   for (int x = 0; x < TOTAL_W; x++) {
-    display->drawPixel(x, 0, red);
-    display->drawPixel(x, PANEL_H - 1, red);
+    display->drawPixel(x, 0, borderColor);
+    display->drawPixel(x, PANEL_H - 1, borderColor);
   }
   for (int y = 1; y < PANEL_H - 1; y++) {
-    display->drawPixel(0, y, red);
-    display->drawPixel(TOTAL_W - 1, y, red);
+    display->drawPixel(0, y, borderColor);
+    display->drawPixel(TOTAL_W - 1, y, borderColor);
   }
 }
 
@@ -253,12 +256,16 @@ void handleCommand() {
 
 void handleAlertBorder() {
   bool active = server.arg("active") == "1";
-  if (active != alertBorderActive) {
+  bool wasActive = alertBorderActive;
+  bool yellow = active && server.arg("color") == "yellow";
+  bool colorChanged = active && yellow != alertBorderYellow;
+  if (active != alertBorderActive || colorChanged) {
     alertBorderActive = active;
+    alertBorderYellow = yellow;
     if (active) {
       frameBlank = false;
       drawAlertBorder();
-      if (server.arg("chime") == "1") requestChime();
+      if (!wasActive && server.arg("chime") == "1") requestChime();
     } else {
       present();
     }

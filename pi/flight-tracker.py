@@ -8,11 +8,12 @@ from pathlib import Path
 # User Configurable Settings
 
 # Proximity limit for normal display and alerts; --all only bypasses display filtering.
+# If a plane is too high don't do a loud chime, just turn the background yellow
 ALERT_DISTANCE_NM = 1.5
+HIGH_ALTITUDE_ALERT_FT = 30000
 
-# How often to refresh the display, in seconds.
-REFRESH_INTERVAL_SECONDS = 5
-SLOW_OPERATION_LOG_THRESHOLD_SECONDS = 0.25
+# Set False to disable all AeroAPI network lookups.
+AEROAPI_ENABLED = False
 
 # Set False for testing; test mode ignores the time schedules.
 PRODUCTION_MODE = False
@@ -23,13 +24,16 @@ DISPLAY_END_TIME = datetime.time(21, 0)
 WEEKDAY_CHIME_QUIET_START = datetime.time(9, 0)
 WEEKDAY_CHIME_QUIET_END = datetime.time(17, 0)
 
+# How often to refresh the display, in seconds.
+REFRESH_INTERVAL_SECONDS = 5
+SLOW_OPERATION_LOG_THRESHOLD_SECONDS = 0.25
+
 # Row positions on the 128x64 display. Change these to move a line vertically.
 FLIGHT_NUMBER_Y = 6
 ALTITUDE_HEADING_Y = 18
 ROUTE_Y = 30
 AIRCRAFT_Y = 42
 AIRLINE_Y = 55
-
 
 ############################################################
 
@@ -116,6 +120,13 @@ def fit_font_pair(d, first, second, gap, max_w, start=12, min_size=6):
 def fmt_alt(alt):
     # alt_baro can be the string "ground"
     return f"{alt:}ft" if isinstance(alt, (int, float)) else str(alt)
+
+def is_high_altitude(altitude):
+    return (
+        isinstance(altitude, (int, float))
+        and not isinstance(altitude, bool)
+        and altitude >= HIGH_ALTITUDE_ALERT_FT
+    )
 
 def fmt_distance(distance):
     if distance >= 10:
@@ -374,13 +385,14 @@ def send_dynamic_region(img, box):
     PERFORMANCE_TIMINGS["dynamic_post"] += time.monotonic() - started
 
 
-def set_alert_border(active, chime_allowed):
+def set_alert_border(active, chime_allowed, high_altitude=False):
     url = boardUrl.replace("/frame", "/alert")
     BOARD_SESSION.get(
         url,
         params={
             "active": "1" if active else "0",
             "chime": "1" if chime_allowed else "0",
+            "color": "yellow" if high_altitude else "red",
         },
         timeout=5,
     ).raise_for_status()
@@ -537,7 +549,7 @@ if args.flight:
 
 displayed_flight_key = None
 last_display_signature = None
-alert_active = None
+alert_state = None
 aeroapi_alert_active = False
 aeroapi_routes = {}
 display_power_active = None
@@ -662,6 +674,9 @@ while(1):
         selected_plane is not None
         and flight_key(selected_plane) != displayed_flight_key
     )
+    high_altitude_alert = (
+        nearby and closest is not None and is_high_altitude(closest.altitude)
+    )
 
     scan_seconds = time.monotonic() - scan_started
     present_flight_keys = {flight_key(plane) for plane in flightData}
@@ -671,7 +686,13 @@ while(1):
     }
 
     border_active = nearby and display_scheduled
-    if border_active and not aeroapi_alert_active:
+    high_altitude_alert = border_active and high_altitude_alert
+    if (
+        AEROAPI_ENABLED
+        and border_active
+        and not high_altitude_alert
+        and not aeroapi_alert_active
+    ):
         aeroapi_started = time.monotonic()
         try:
             if selected_plane is not None:
@@ -688,19 +709,27 @@ while(1):
         except (requests.RequestException, ValueError) as e:
             print("AeroAPI lookup failed:", e)
         PERFORMANCE_TIMINGS["aeroapi_lookup"] = time.monotonic() - aeroapi_started
-    aeroapi_alert_active = border_active
+    aeroapi_alert_active = (
+        AEROAPI_ENABLED and border_active and not high_altitude_alert
+    )
 
     alert_started = time.monotonic()
-    if border_active != alert_active:
+    next_alert_state = (
+        "high_altitude" if high_altitude_alert
+        else "normal" if border_active
+        else "off"
+    )
+    if next_alert_state != alert_state:
         try:
             set_alert_border(
                 border_active,
-                border_active and chime_scheduled,
+                border_active and chime_scheduled and not high_altitude_alert,
+                high_altitude_alert,
             )
         except requests.RequestException as e:
             print("Board proximity alert failed:", e)
         else:
-            alert_active = border_active
+            alert_state = next_alert_state
     PERFORMANCE_TIMINGS["alert_post"] = time.monotonic() - alert_started
 
     display_started = time.monotonic()
@@ -710,7 +739,10 @@ while(1):
         destination = ""
 
         if flightNum:
-            aeroapi_route = aeroapi_routes.get(flight_key(selected_plane))
+            aeroapi_route = (
+                None if high_altitude_alert or not AEROAPI_ENABLED
+                else aeroapi_routes.get(flight_key(selected_plane))
+            )
             if aeroapi_route is not None:
                 origin, destination = aeroapi_route
             else:
