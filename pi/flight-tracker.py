@@ -35,6 +35,17 @@ ROUTE_Y = 30
 AIRCRAFT_Y = 42
 AIRLINE_Y = 55
 
+# Column positions for the six data fields on the first three lines.
+FLIGHT_NUMBER_X = 37
+ALTITUDE_X = 37
+ROUTE_X = 37
+
+DISTANCE_X = 91
+HEADING_X = 91
+
+SPEED_X = 91
+COLUMN_GAP = 2
+
 ############################################################
 
 W, H = 128, 64
@@ -45,10 +56,10 @@ NAME_FONT_SIZE = 12
 NAME_WIDTH = 124
 NAME_SCROLL_GAP = 24
 
-DYNAMIC_TEXT_X = LOGO_SIZE + 3
+DYNAMIC_TEXT_X = min(
+    FLIGHT_NUMBER_X, DISTANCE_X, ALTITUDE_X, HEADING_X, ROUTE_X
+)
 ROUTE_REGION_BOTTOM = ROUTE_Y + 7
-
-ALT_HEADING_GAP = 2
 
 candidates = [
     Path("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"),
@@ -110,13 +121,6 @@ def fit_font(d, text, max_w, start=12, min_size=6):
             return f
     return font(min_size)
 
-def fit_font_pair(d, first, second, gap, max_w, start=12, min_size=6):
-    for size in range(start, min_size - 1, -1):
-        f = font(size)
-        if d.textlength(first, font=f) + gap + d.textlength(second, font=f) <= max_w:
-            return f
-    return font(min_size)
-
 def fmt_alt(alt):
     # alt_baro can be the string "ground"
     return f"{alt:}ft" if isinstance(alt, (int, float)) else str(alt)
@@ -132,6 +136,38 @@ def fmt_distance(distance):
     if distance >= 10:
         return f"{distance:.0f}nm"
     return f"{distance:.1f}nm"
+
+def fmt_speed(speed):
+    if (
+        not isinstance(speed, (int, float))
+        or isinstance(speed, bool)
+        or not math.isfinite(speed)
+    ):
+        return ""
+    return f"{speed:.0f}kt"
+
+def fmt_route_line(origin, destination, speed):
+    route = f"{origin}—{destination}" if origin else ""
+    return " ".join(part for part in (route, fmt_speed(speed)) if part)
+
+def draw_route_line(d, origin, destination, speed, y):
+    route = f"{origin}—{destination}" if origin else ""
+    speed_text = fmt_speed(speed)
+    route_width = SPEED_X - ROUTE_X
+
+    if route and speed_text:
+        route_width -= COLUMN_GAP
+    if route and route_width > 0:
+        d.text(
+            (ROUTE_X, y), route, font=fit_font(d, route, route_width),
+            fill="white", anchor="lm",
+        )
+    if speed_text:
+        d.text(
+            (SPEED_X, y), speed_text,
+            font=fit_font(d, speed_text, W - SPEED_X),
+            fill="white", anchor="lm",
+        )
 
 def fmt_heading(track):
     directions = (
@@ -187,30 +223,41 @@ def render(m):
         img.paste(logo, (1, 1))
 
     # Lines 1-3: right of the logo
-    tx = DYNAMIC_TEXT_X
-    text_w = 126 - tx
-
     flight = airlines.display_flight(m.flightNum, m.registration)
-    flight_line = f"{flight} {fmt_distance(m.distance)}"
-    d.text((tx, FLIGHT_NUMBER_Y), flight_line,
-           font=fit_font(d, flight_line, text_w), fill="white", anchor="lm")
+    distance = fmt_distance(m.distance)
+    flight_width = DISTANCE_X - FLIGHT_NUMBER_X - COLUMN_GAP
+    distance_width = W - 2 - DISTANCE_X
+    d.text(
+        (FLIGHT_NUMBER_X, FLIGHT_NUMBER_Y), flight,
+        font=fit_font(d, flight, flight_width), fill="white", anchor="lm",
+    )
+    d.text(
+        (DISTANCE_X, FLIGHT_NUMBER_Y), distance,
+        font=fit_font(d, distance, distance_width), fill="white", anchor="lm",
+    )
 
     alt = fmt_alt(m.altitude)
     heading = fmt_heading(m.track)
     if heading:
-        line_font = fit_font_pair(d, alt, heading, ALT_HEADING_GAP, text_w)
-        d.text((tx, ALTITUDE_HEADING_Y), alt, font=line_font, fill="white", anchor="lm")
-        heading_x = round(tx + d.textlength(alt, font=line_font) + ALT_HEADING_GAP)
-        d.text((heading_x, ALTITUDE_HEADING_Y), heading, font=line_font, fill="white", anchor="lm")
+        altitude_width = HEADING_X - ALTITUDE_X - COLUMN_GAP
+        heading_width = W - 2 - HEADING_X
+        d.text(
+            (ALTITUDE_X, ALTITUDE_HEADING_Y), alt,
+            font=fit_font(d, alt, altitude_width), fill="white", anchor="lm",
+        )
+        d.text(
+            (HEADING_X, ALTITUDE_HEADING_Y), heading,
+            font=fit_font(d, heading, heading_width), fill="white", anchor="lm",
+        )
     else:
-        d.text((tx, ALTITUDE_HEADING_Y), alt,
-               font=fit_font(d, alt, text_w), fill="white", anchor="lm")
+        altitude_width = W - 2 - ALTITUDE_X
+        d.text(
+            (ALTITUDE_X, ALTITUDE_HEADING_Y), alt,
+            font=fit_font(d, alt, altitude_width), fill="white", anchor="lm",
+        )
 
     # Route stays right of the logo; airline and aircraft names are centered.
-    if m.origin:
-        route = f"{m.origin}—{m.destination}"
-        d.text((tx, ROUTE_Y), route,
-               font=fit_font(d, route, text_w), fill="white", anchor="lm")
+    draw_route_line(d, m.origin, m.destination, m.speed, ROUTE_Y)
 
     airline = airlines.display_airline(m.flightNum, m.airline, m.registration)
     if airline:
@@ -231,7 +278,7 @@ def display_signature(m):
         fmt_distance(m.distance),
         fmt_alt(m.altitude),
         fmt_heading(m.track),
-        f"{m.origin}→{m.destination}" if m.origin else "",
+        fmt_route_line(m.origin, m.destination, m.speed),
         airlines.display_airline(m.flightNum, m.airline, m.registration),
         aircraft_names.display_name(m.aircraft),
         m.registration,
@@ -438,8 +485,14 @@ lon = float(k["lon"])
 boardUrl = k.get("boardUrl", BOARD_URL).strip() or BOARD_URL
 
 myCoords = (lat,lon)
-Plane = namedtuple("Plane",["flightNum","distance","altitude","aircraft","airline","lat","lon","track","registration"])
-Message = namedtuple("Message",["flightNum","altitude","airline","aircraft","origin","destination","track","registration","distance"])
+Plane = namedtuple("Plane",[
+    "flightNum", "distance", "altitude", "aircraft", "airline",
+    "lat", "lon", "track", "registration", "speed",
+])
+Message = namedtuple("Message",[
+    "flightNum", "altitude", "airline", "aircraft", "origin",
+    "destination", "track", "registration", "distance", "speed",
+])
 
 
 def flight_key(plane):
@@ -521,6 +574,7 @@ if args.flight:
         aircraft_data.get("track"),
         aircraft_data.get("r"),
         distance,
+        aircraft_data.get("gs"),
     )
     flight_run_time = datetime.datetime.now()
     if not is_display_scheduled(flight_run_time):
@@ -639,7 +693,7 @@ while(1):
             flightData.append(Plane(
                 flightNum, distance, altitude, aircraft, airline,
                 dataCoords[0], dataCoords[1], data['aircraft'][x].get('track'),
-                data['aircraft'][x].get('r')))
+                data['aircraft'][x].get('r'), data['aircraft'][x].get('gs')))
 
     selected_plane = None
     closest = min(flightData, key=lambda plane: plane.distance, default=None)
@@ -757,7 +811,7 @@ while(1):
             flightNum, selected_plane.altitude, selected_plane.airline,
             selected_plane.aircraft, origin, destination,
             selected_plane.track, selected_plane.registration,
-            selected_plane.distance)
+            selected_plane.distance, selected_plane.speed)
 
         try:
             if restart_marquee:

@@ -52,6 +52,11 @@ miles:
 python3 flight-tracker.py --all
 ```
 
+When the feeder provides groundspeed, it is shown in knots after the route.
+Adjust the six `*_X` column settings near the top of `flight-tracker.py` to
+reposition the flight number, distance, altitude, heading, route, and speed;
+`SPEED_X` is the speed field's left-alignment position.
+
 ## Display and chime hours
 
 The tracker uses the Raspberry Pi's local time. By default, the matrix is on
