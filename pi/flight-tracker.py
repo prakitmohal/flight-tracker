@@ -24,7 +24,7 @@ WEEKDAY_CHIME_QUIET_START = datetime.time(9, 0)
 WEEKDAY_CHIME_QUIET_END = datetime.time(17, 0)
 
 # Row positions on the 128x64 display. Change these to move a line vertically.
-FLIGHT_NUMBER_Y = 6
+FLIGHT_NUMBER_Y = 7
 ALTITUDE_HEADING_Y = 19
 ROUTE_Y = 31
 AIRLINE_Y = 43
@@ -47,7 +47,7 @@ ALT_HEADING_GAP = 2
 
 candidates = [
     Path("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"),
-    Path(__file__).with_name("DejaVuSansMono-Bold.ttf"), # Windows you'll need to download the font
+    Path(__file__).parent / "fonts" / "DejaVuSansMono-Bold.ttf",
 ]
 FONT = next((str(p) for p in candidates if p.exists()), None)
 
@@ -163,10 +163,15 @@ def render(m):
     d = ImageDraw.Draw(img)
     d.fontmode = "1"   # no antialiasing: crisper on an LED matrix
 
-    # Logo: top left, with a 1px white border just outside it
+    # Logo: top left, with a 1px white border around it
     logo = load_logo(m.flightNum, m.registration)
+    LOGO_COLOR = 80
+
     if logo:
-        d.rectangle((0, 0, LOGO_SIZE + 1, LOGO_SIZE + 1), outline="white")
+        d.rectangle(
+            (0, 0, LOGO_SIZE + 1, LOGO_SIZE + 1),
+            outline=(LOGO_COLOR, LOGO_COLOR, LOGO_COLOR),
+        )
         img.paste(logo, (1, 1))
 
     # Lines 1-3: right of the logo
@@ -587,7 +592,9 @@ while(1):
         if 'lat' in data['aircraft'][x] and 'alt_baro' in data['aircraft'][x]:
  
             # create a list of flight numbers, distance from myself, and altitude
-            flightNum = data['aircraft'][x].get('flight','').strip()
+            flightNum = (data['aircraft'][x].get('flight') or '').strip()
+            if not flightNum:
+                flightNum = (data['aircraft'][x].get('r') or '').strip()
 
             dataCoords = (data['aircraft'][x]['lat'],data['aircraft'][x]['lon'])
             distance = round(geopy.distance.distance(myCoords,dataCoords).nm,1)
