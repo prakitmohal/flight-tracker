@@ -1,7 +1,9 @@
 # What do I need to run this?
 
-You'll need python and geopy
-- geopy: sudo apt install python3-geopy
+You'll need a bunch of stuff
+- python3
+- python3-geopy
+- python3-pil
 - git
 - fonts-dejavu-core
 
@@ -10,6 +12,11 @@ Note: if you're running this on Windows download the font
 On first run, the tracker downloads the airline and route data, so the Pi also
 needs network access. If the download is unavailable, the tracker can still run
 but airline names and route information may be limited.
+
+The board is normally reached at `http://flight-tracker.local`. If that name
+does not resolve (common when running from WSL), set `boardUrl` in `keys.ini`
+to the board's IP address, including `/frame`, for example:
+`http://192.168.1.50/frame`.
 
 Run it by going
 - python3 flight-tracker.py

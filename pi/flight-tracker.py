@@ -417,7 +417,7 @@ AEROAPI_QUOTA = k.get("aeroApiQuota", "").strip()
 feederUrl = "http://" + k["localIp"] + FEEDER_DATA_PATH
 lat = float(k["lat"])
 lon = float(k["lon"])
-boardUrl = BOARD_URL
+boardUrl = k.get("boardUrl", BOARD_URL).strip() or BOARD_URL
 
 myCoords = (lat,lon)
 Plane = namedtuple("Plane",["flightNum","distance","altitude","aircraft","airline","lat","lon","track","registration"])
@@ -699,55 +699,60 @@ while(1):
             selected_plane.track, selected_plane.registration,
             selected_plane.distance)
 
-        if restart_marquee:
-            print("\nGathering info on flight", flightNum)
-            show_message(message)
-            displayed_flight_key = flight_key(selected_plane)
-            last_display_signature = display_signature(message)
-        else:
-            signature = display_signature(message)
-            if signature != last_display_signature:
-                frame = render(message)
-                if (
-                    last_display_signature is None
-                    or signature[1] != last_display_signature[1]
-                    or signature[6:] != last_display_signature[6:]
-                ):
-                    send_frame(frame, preserve_marquee=True)
-                else:
-                    flight_line_changed = (
-                        signature[0] != last_display_signature[0]
-                        or signature[2] != last_display_signature[2]
-                    )
-                    altitude_heading_changed = (
-                        signature[3:5] != last_display_signature[3:5]
-                    )
-                    route_changed = signature[5] != last_display_signature[5]
-                    if route_changed and (
-                        flight_line_changed or altitude_heading_changed
+        try:
+            if restart_marquee:
+                print("\nGathering info on flight", flightNum)
+                show_message(message)
+                displayed_flight_key = flight_key(selected_plane)
+                last_display_signature = display_signature(message)
+            else:
+                signature = display_signature(message)
+                if signature != last_display_signature:
+                    frame = render(message)
+                    if (
+                        last_display_signature is None
+                        or signature[1] != last_display_signature[1]
+                        or signature[6:] != last_display_signature[6:]
                     ):
-                        send_dynamic_region(
-                            frame,
-                            (DYNAMIC_TEXT_X, 0, W, ROUTE_Y - 5),
+                        send_frame(frame, preserve_marquee=True)
+                    else:
+                        flight_line_changed = (
+                            signature[0] != last_display_signature[0]
+                            or signature[2] != last_display_signature[2]
                         )
-                        send_region(
-                            frame,
-                            (DYNAMIC_TEXT_X, ROUTE_Y - 5, W, ROUTE_REGION_BOTTOM),
+                        altitude_heading_changed = (
+                            signature[3:5] != last_display_signature[3:5]
                         )
-                    elif route_changed:
-                        send_region(
-                            frame,
-                            (
-                                DYNAMIC_TEXT_X, ROUTE_Y - 5,
-                                W, ROUTE_REGION_BOTTOM,
-                            ),
-                        )
-                    elif flight_line_changed or altitude_heading_changed:
-                        send_dynamic_region(
-                            frame,
-                            (DYNAMIC_TEXT_X, 0, W, ROUTE_Y - 5),
-                        )
-                last_display_signature = signature
+                        route_changed = signature[5] != last_display_signature[5]
+                        if route_changed and (
+                            flight_line_changed or altitude_heading_changed
+                        ):
+                            send_dynamic_region(
+                                frame,
+                                (DYNAMIC_TEXT_X, 0, W, ROUTE_Y - 5),
+                            )
+                            send_region(
+                                frame,
+                                (DYNAMIC_TEXT_X, ROUTE_Y - 5, W, ROUTE_REGION_BOTTOM),
+                            )
+                        elif route_changed:
+                            send_region(
+                                frame,
+                                (
+                                    DYNAMIC_TEXT_X, ROUTE_Y - 5,
+                                    W, ROUTE_REGION_BOTTOM,
+                                ),
+                            )
+                        elif flight_line_changed or altitude_heading_changed:
+                            send_dynamic_region(
+                                frame,
+                                (DYNAMIC_TEXT_X, 0, W, ROUTE_Y - 5),
+                            )
+                    last_display_signature = signature
+        except requests.RequestException as e:
+            print("Board update failed:", e)
+            displayed_flight_key = None
+            last_display_signature = None
     elif display_scheduled and last_display_signature is not None and blank_screen():
         displayed_flight_key = None
         last_display_signature = None
