@@ -200,12 +200,15 @@ def draw_route_line(d, origin, destination, speed, y):
 
 def fmt_heading(track):
     directions = (
-        "N  ", "NNE", "NE ", "ENE", "E  ", "ESE", "SE ", "SSE",
-        "S  ", "SSW", "SW ", "WSW", "W  ", "WNW", "NW ", "NNW",
+        "N ↑", "NE↗", "E →", "SE↘", "S ↓", "SW↙", "W ←", "NW↖",
     )
-    if not isinstance(track, (int, float)):
+    if (
+        not isinstance(track, (int, float))
+        or isinstance(track, bool)
+        or not math.isfinite(track)
+    ):
         return ""
-    direction = directions[int((track % 360 + 11.25) // 22.5) % len(directions)]
+    direction = directions[int((track % 360 + 22.5) // 45) % len(directions)]
     return direction
 
 def is_display_scheduled(now):
