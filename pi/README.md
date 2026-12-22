@@ -5,9 +5,6 @@ You'll need a bunch of stuff
 - python3-geopy
 - python3-pil
 - git
-- fonts-dejavu-core
-
-Note: if you're running this on Windows download the font
 
 On first run, the tracker downloads the airline and route data, so the Pi also
 needs network access. If the download is unavailable, the tracker can still run

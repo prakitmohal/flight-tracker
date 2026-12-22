@@ -15,6 +15,9 @@ HIGH_ALTITUDE_ALERT_FT = 30000
 # Set False to disable all AeroAPI network lookups.
 AEROAPI_ENABLED = False
 
+# use this font
+FONT_URL = "https://raw.githubusercontent.com/hzeller/rpi-rgb-led-matrix/f26333445a6efeeb328b1a2baf425a8e694b419d/fonts/7x13.bdf"
+
 # Set False for testing; test mode ignores the time schedules.
 PRODUCTION_MODE = False
 
@@ -40,11 +43,13 @@ FLIGHT_NUMBER_X = 37
 ALTITUDE_X = 37
 ROUTE_X = 37
 
-DISTANCE_X = 91
-HEADING_X = 91
+DISTANCE_X = 93
+HEADING_X = 100
+SPEED_X = 93
 
-SPEED_X = 91
 COLUMN_GAP = 2
+
+ARROW_LOGO = "→"
 
 ############################################################
 
@@ -61,11 +66,24 @@ DYNAMIC_TEXT_X = min(
 )
 ROUTE_REGION_BOTTOM = ROUTE_Y + 7
 
-candidates = [
-    Path("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"),
-    Path(__file__).parent / "fonts" / "DejaVuSansMono-Bold.ttf",
-]
-FONT = next((str(p) for p in candidates if p.exists()), None)
+FONT = Path.home() / ".cache" / "flight-tracker" / "7x13.bdf"
+
+if not FONT.is_file():
+    response = requests.get(FONT_URL, timeout=15)
+    response.raise_for_status()
+    if not response.content.startswith(b"STARTFONT 2.1"):
+        raise ValueError(f"Unexpected font data from {FONT_URL}")
+    FONT.parent.mkdir(parents=True, exist_ok=True)
+    FONT.write_bytes(response.content)
+
+FONT_PIXEL_SIZE = None
+with FONT.open(encoding="ascii") as font_file:
+    for line in font_file:
+        if line.startswith("PIXEL_SIZE "):
+            FONT_PIXEL_SIZE = int(line.split()[1])
+            break
+if FONT_PIXEL_SIZE is None:
+    raise ValueError(f"BDF font has no PIXEL_SIZE property: {FONT}")
 
 LOGO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "airline-logos")
 FEEDER_SESSION = requests.Session()
@@ -74,12 +92,11 @@ PERFORMANCE_TIMINGS = {}
 
 @lru_cache(maxsize=16)
 def font(size):
-    if FONT is None:
-        return ImageFont.load_default()
+    load_size = FONT_PIXEL_SIZE or size
     try:
-        return ImageFont.truetype(FONT, size)
-    except OSError:
-        return ImageFont.load_default()
+        return ImageFont.truetype(str(FONT), load_size)
+    except OSError as e:
+        raise OSError(f"Could not load display font {FONT} at {load_size}px") from e
 
 @lru_cache(maxsize=128)
 def load_logo(flightNum, registration=None):
@@ -147,11 +164,11 @@ def fmt_speed(speed):
     return f"{speed:.0f}kt"
 
 def fmt_route_line(origin, destination, speed):
-    route = f"{origin}—{destination}" if origin else ""
+    route = f"{origin}{ARROW_LOGO}{destination}" if origin else ""
     return " ".join(part for part in (route, fmt_speed(speed)) if part)
 
 def draw_route_line(d, origin, destination, speed, y):
-    route = f"{origin}—{destination}" if origin else ""
+    route = f"{origin}{ARROW_LOGO}{destination}" if origin else ""
     speed_text = fmt_speed(speed)
     route_width = SPEED_X - ROUTE_X
 
