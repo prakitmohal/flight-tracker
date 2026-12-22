@@ -44,7 +44,7 @@ ALTITUDE_X = 37
 ROUTE_X = 37
 
 DISTANCE_X = 93
-HEADING_X = 93
+HEADING_X = 100
 SPEED_X = 93
 
 COLUMN_GAP = 2
@@ -143,19 +143,23 @@ def fit_font(d, text, max_w, start=12, min_size=6):
 def is_numeric_altitude(altitude):
     return isinstance(altitude, (int, float)) and not isinstance(altitude, bool)
 
-def altitude_arrow(altitude, prev_altitude):
-    if not (is_numeric_altitude(altitude) and is_numeric_altitude(prev_altitude)):
+def vertical_rate_arrow(baro_rate):
+    if (
+        not isinstance(baro_rate, (int, float))
+        or isinstance(baro_rate, bool)
+        or not math.isfinite(baro_rate)
+    ):
         return ""
-    if altitude > prev_altitude:
+    if baro_rate > 0:
         return UP_ARROW
-    if altitude < prev_altitude:
+    if baro_rate < 0:
         return DOWN_ARROW
     return ""
 
-def fmt_alt(alt, trend=""):
+def fmt_alt(alt, baro_rate=None):
     # alt_baro can be the string "ground"
     if is_numeric_altitude(alt):
-        return f"{alt:}ft{trend}"
+        return f"{alt:}ft{vertical_rate_arrow(baro_rate)}"
     return str(alt)
 
 def is_high_altitude(altitude):
@@ -232,7 +236,7 @@ def draw_name(d, text, y):
     f = font(NAME_FONT_SIZE)
     text_width = d.textlength(text, font=f)
     if text_width <= NAME_WIDTH:
-        d.text((63, y), text, font=f, fill="white", anchor="mm")
+        d.text((64, y), text, font=f, fill="white", anchor="mm")
     else:
         d.text((2, y), text, font=f, fill="white", anchor="lm")
 
@@ -268,7 +272,7 @@ def render(m):
         font=fit_font(d, distance, distance_width), fill="white", anchor="lm",
     )
 
-    alt = fmt_alt(m.altitude, m.alt_trend)
+    alt = fmt_alt(m.altitude, m.baro_rate)
     heading = fmt_heading(m.track)
     if heading:
         altitude_width = HEADING_X - ALTITUDE_X - COLUMN_GAP
@@ -308,7 +312,7 @@ def display_signature(m):
         airlines.display_flight(m.flightNum, m.registration),
         airlines.logo_code(m.flightNum, m.registration),
         fmt_distance(m.distance),
-        fmt_alt(m.altitude, m.alt_trend),
+        fmt_alt(m.altitude, m.baro_rate),
         fmt_heading(m.track),
         fmt_route_line(m.origin, m.destination, m.speed),
         airlines.display_airline(m.flightNum, m.airline, m.registration),
@@ -519,13 +523,13 @@ boardUrl = k.get("boardUrl", BOARD_URL).strip() or BOARD_URL
 myCoords = (lat,lon)
 Plane = namedtuple("Plane",[
     "flightNum", "distance", "altitude", "aircraft", "airline",
-    "lat", "lon", "track", "registration", "speed",
+    "lat", "lon", "track", "registration", "speed", "baro_rate",
 ])
 Message = namedtuple("Message",[
     "flightNum", "altitude", "airline", "aircraft", "origin",
     "destination", "track", "registration", "distance", "speed",
-    "alt_trend",
-], defaults=("",))
+    "baro_rate",
+], defaults=(None,))
 
 
 def flight_key(plane):
@@ -608,6 +612,7 @@ if args.flight:
         aircraft_data.get("r"),
         distance,
         aircraft_data.get("gs"),
+        aircraft_data.get("baro_rate"),
     )
     flight_run_time = datetime.datetime.now()
     if not is_display_scheduled(flight_run_time):
@@ -639,7 +644,6 @@ last_display_signature = None
 alert_state = None
 aeroapi_alert_active = False
 aeroapi_routes = {}
-previous_altitudes = {}
 display_power_active = None
 
 while(1):
@@ -727,7 +731,8 @@ while(1):
             flightData.append(Plane(
                 flightNum, distance, altitude, aircraft, airline,
                 dataCoords[0], dataCoords[1], data['aircraft'][x].get('track'),
-                data['aircraft'][x].get('r'), data['aircraft'][x].get('gs')))
+                data['aircraft'][x].get('r'), data['aircraft'][x].get('gs'),
+                data['aircraft'][x].get('baro_rate')))
 
     selected_plane = None
     closest = min(flightData, key=lambda plane: plane.distance, default=None)
@@ -768,15 +773,6 @@ while(1):
 
     scan_seconds = time.monotonic() - scan_started
     present_flight_keys = {flight_key(plane) for plane in flightData}
-    alt_trends = {}
-    next_previous_altitudes = {}
-    for plane in flightData:
-        key = flight_key(plane)
-        alt_trends[key] = altitude_arrow(
-            plane.altitude, previous_altitudes.get(key)
-        )
-        next_previous_altitudes[key] = plane.altitude
-    previous_altitudes = next_previous_altitudes
     aeroapi_routes = {
         key: route for key, route in aeroapi_routes.items()
         if key in present_flight_keys
@@ -855,7 +851,7 @@ while(1):
             selected_plane.aircraft, origin, destination,
             selected_plane.track, selected_plane.registration,
             selected_plane.distance, selected_plane.speed,
-            alt_trends.get(flight_key(selected_plane), ""))
+            selected_plane.baro_rate)
 
         try:
             if restart_marquee:
