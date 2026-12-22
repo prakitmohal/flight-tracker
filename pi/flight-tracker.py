@@ -44,12 +44,14 @@ ALTITUDE_X = 37
 ROUTE_X = 37
 
 DISTANCE_X = 93
-HEADING_X = 100
+HEADING_X = 93
 SPEED_X = 93
 
 COLUMN_GAP = 2
 
 ARROW_LOGO = "→"
+UP_ARROW = "↑"
+DOWN_ARROW = "↓"
 
 ############################################################
 
@@ -138,16 +140,26 @@ def fit_font(d, text, max_w, start=12, min_size=6):
             return f
     return font(min_size)
 
-def fmt_alt(alt):
+def is_numeric_altitude(altitude):
+    return isinstance(altitude, (int, float)) and not isinstance(altitude, bool)
+
+def altitude_arrow(altitude, prev_altitude):
+    if not (is_numeric_altitude(altitude) and is_numeric_altitude(prev_altitude)):
+        return ""
+    if altitude > prev_altitude:
+        return UP_ARROW
+    if altitude < prev_altitude:
+        return DOWN_ARROW
+    return ""
+
+def fmt_alt(alt, trend=""):
     # alt_baro can be the string "ground"
-    return f"{alt:}ft" if isinstance(alt, (int, float)) else str(alt)
+    if is_numeric_altitude(alt):
+        return f"{alt:}ft{trend}"
+    return str(alt)
 
 def is_high_altitude(altitude):
-    return (
-        isinstance(altitude, (int, float))
-        and not isinstance(altitude, bool)
-        and altitude >= HIGH_ALTITUDE_ALERT_FT
-    )
+    return is_numeric_altitude(altitude) and altitude >= HIGH_ALTITUDE_ALERT_FT
 
 def fmt_distance(distance):
     if distance >= 10:
@@ -188,8 +200,8 @@ def draw_route_line(d, origin, destination, speed, y):
 
 def fmt_heading(track):
     directions = (
-        "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
-        "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW",
+        "N  ", "NNE", "NE ", "ENE", "E  ", "ESE", "SE ", "SSE",
+        "S  ", "SSW", "SW ", "WSW", "W  ", "WNW", "NW ", "NNW",
     )
     if not isinstance(track, (int, float)):
         return ""
@@ -253,7 +265,7 @@ def render(m):
         font=fit_font(d, distance, distance_width), fill="white", anchor="lm",
     )
 
-    alt = fmt_alt(m.altitude)
+    alt = fmt_alt(m.altitude, m.alt_trend)
     heading = fmt_heading(m.track)
     if heading:
         altitude_width = HEADING_X - ALTITUDE_X - COLUMN_GAP
@@ -293,7 +305,7 @@ def display_signature(m):
         airlines.display_flight(m.flightNum, m.registration),
         airlines.logo_code(m.flightNum, m.registration),
         fmt_distance(m.distance),
-        fmt_alt(m.altitude),
+        fmt_alt(m.altitude, m.alt_trend),
         fmt_heading(m.track),
         fmt_route_line(m.origin, m.destination, m.speed),
         airlines.display_airline(m.flightNum, m.airline, m.registration),
@@ -509,7 +521,8 @@ Plane = namedtuple("Plane",[
 Message = namedtuple("Message",[
     "flightNum", "altitude", "airline", "aircraft", "origin",
     "destination", "track", "registration", "distance", "speed",
-])
+    "alt_trend",
+], defaults=("",))
 
 
 def flight_key(plane):
@@ -623,6 +636,7 @@ last_display_signature = None
 alert_state = None
 aeroapi_alert_active = False
 aeroapi_routes = {}
+previous_altitudes = {}
 display_power_active = None
 
 while(1):
@@ -751,6 +765,15 @@ while(1):
 
     scan_seconds = time.monotonic() - scan_started
     present_flight_keys = {flight_key(plane) for plane in flightData}
+    alt_trends = {}
+    next_previous_altitudes = {}
+    for plane in flightData:
+        key = flight_key(plane)
+        alt_trends[key] = altitude_arrow(
+            plane.altitude, previous_altitudes.get(key)
+        )
+        next_previous_altitudes[key] = plane.altitude
+    previous_altitudes = next_previous_altitudes
     aeroapi_routes = {
         key: route for key, route in aeroapi_routes.items()
         if key in present_flight_keys
@@ -828,7 +851,8 @@ while(1):
             flightNum, selected_plane.altitude, selected_plane.airline,
             selected_plane.aircraft, origin, destination,
             selected_plane.track, selected_plane.registration,
-            selected_plane.distance, selected_plane.speed)
+            selected_plane.distance, selected_plane.speed,
+            alt_trends.get(flight_key(selected_plane), ""))
 
         try:
             if restart_marquee:
