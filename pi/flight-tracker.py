@@ -32,10 +32,10 @@ REFRESH_INTERVAL_SECONDS = 5
 SLOW_OPERATION_LOG_THRESHOLD_SECONDS = 0.25
 
 # Row positions on the 128x64 display. Change these to move a line vertically.
-FLIGHT_NUMBER_Y = 6
-ALTITUDE_HEADING_Y = 18
-ROUTE_Y = 30
-AIRCRAFT_Y = 42
+FLIGHT_NUMBER_Y = 7
+ALTITUDE_HEADING_Y = 19
+ROUTE_Y = 31
+AIRCRAFT_Y = 43
 AIRLINE_Y = 55
 
 # Column positions for the six data fields on the first three lines.
