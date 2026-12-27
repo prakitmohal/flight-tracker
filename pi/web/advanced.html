@@ -134,6 +134,23 @@
 
       <section class="card">
         <div class="card-title">
+          <h2>Show All Flights</h2>
+          <span class="value-badge" id="allFlightsBadge">—</span>
+        </div>
+        <p class="card-desc">On always shows the closest aircraft, even if it is far away. Off only shows aircraft within the alert radius (and leaves the screen blank otherwise).</p>
+        <div class="segmented" role="group" aria-label="Show all flights">
+          <button class="btn" id="btnAllOff" onclick="saveSetting('showAllFlights', 0)">Off</button>
+          <button class="btn" id="btnAllOn" onclick="saveSetting('showAllFlights', 1)">On</button>
+        </div>
+        <div class="setting-meta">
+          <span id="allFlightsDefault">Default: On</span>
+          <button type="button" class="link-btn" id="allFlightsReset" hidden
+                  onclick="resetSetting('showAllFlights')">Reset to default</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">
           <h2>Refresh interval</h2>
           <span class="value-badge" id="refreshBadge">5 s</span>
         </div>
@@ -203,7 +220,7 @@ function showNotice(text){
   }
 }
 
-let advancedDefaults = {aeroapiEnabled: false, refreshIntervalSeconds: 5};
+let advancedDefaults = {aeroapiEnabled: false, refreshIntervalSeconds: 5, showAllFlights: true};
 const boardDefaults = {scrollSpeed: 20, flip180: 0};
 
 function applyConfig(cfg){
@@ -303,6 +320,11 @@ function applyAdvancedSettings(data){
   document.getElementById('refreshBadge').textContent = v.refreshIntervalSeconds + ' s';
   document.getElementById('refreshDefault').textContent = 'Default: ' + advancedDefaults.refreshIntervalSeconds + ' seconds';
   document.getElementById('refreshReset').hidden = v.refreshIntervalSeconds === advancedDefaults.refreshIntervalSeconds;
+  document.getElementById('btnAllOff').className = 'btn' + (!v.showAllFlights ? ' active-accent' : '');
+  document.getElementById('btnAllOn').className = 'btn' + (v.showAllFlights ? ' active-accent' : '');
+  document.getElementById('allFlightsBadge').textContent = v.showAllFlights ? 'On' : 'Off';
+  document.getElementById('allFlightsDefault').textContent = 'Default: On';
+  document.getElementById('allFlightsReset').hidden = v.showAllFlights === advancedDefaults.showAllFlights;
 }
 
 function loadAdvancedSettings(){

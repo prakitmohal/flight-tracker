@@ -276,10 +276,6 @@ def main():
         "--blank", action="store_true",
         help="blank the LED display and exit",
     )
-    parser.add_argument(
-        "--all", action="store_true",
-        help="always display the closest aircraft, regardless of distance",
-    )
     args = parser.parse_args()
 
     config = load_config()
@@ -348,6 +344,7 @@ def main():
         alert_distance_nm = current_settings["alertDistanceNm"]
         high_altitude_ft = current_settings["highAltitudeFt"]
         aeroapi_enabled = current_settings["aeroapiEnabled"]
+        show_all_flights = current_settings["showAllFlights"]
         refresh_interval_seconds = current_settings["refreshIntervalSeconds"]
         display_scheduled = is_display_scheduled(current_time, current_settings)
         chime_scheduled = is_chime_scheduled(current_time, current_settings)
@@ -417,7 +414,7 @@ def main():
             print(datetime.datetime.fromtimestamp(data["now"]).strftime("%Y-%m-%d %I:%M:%S %p\n"))
             print(closest)
 
-            if args.all:
+            if show_all_flights:
                 selected_plane = closest
             elif nearby:
                 displayed_is_nearby = (
