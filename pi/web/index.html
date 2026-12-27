@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flight Tracker - Settings</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-icon">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+          <path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/>
+        </svg>
+      </div>
+      <span>Flight Tracker</span>
+    </div>
+
+    <nav class="nav-list" aria-label="Primary">
+      <a class="nav-item active" href="/">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c0 .69.4 1.31 1.02 1.6.16.07.33.11.49.11H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+        Settings
+      </a>
+      <a class="nav-item" href="/test">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9 3h6"/>
+          <path d="M10 3v6l-4.5 7.5A2 2 0 0 0 7.2 19.5h9.6a2 2 0 0 0 1.7-3L14 9V3"/>
+        </svg>
+        Test
+      </a>
+      <a class="nav-item" href="/advanced">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="4" y1="21" x2="4" y2="14"/>
+          <line x1="4" y1="10" x2="4" y2="3"/>
+          <line x1="12" y1="21" x2="12" y2="12"/>
+          <line x1="12" y1="8" x2="12" y2="3"/>
+          <line x1="20" y1="21" x2="20" y2="16"/>
+          <line x1="20" y1="12" x2="20" y2="3"/>
+          <line x1="1" y1="14" x2="7" y2="14"/>
+          <line x1="9" y1="8" x2="15" y2="8"/>
+          <line x1="17" y1="16" x2="23" y2="16"/>
+        </svg>
+        Advanced
+      </a>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="conn-pill" id="connPill">
+        <span class="dot"></span>
+        <span id="connText">Connecting...</span>
+      </div>
+    </div>
+  </aside>
+
+  <main class="content">
+    <div class="container">
+      <header class="page-header">
+        <h1>Settings</h1>
+        <p>Display power, brightness, and chime controls.</p>
+      </header>
+
+      <div class="banner" id="banner">
+        <span class="dot"></span>
+        <div>
+          <div class="main">Connecting...</div>
+          <div class="sub"></div>
+        </div>
+      </div>
+
+      <div class="pause-banner" id="pauseBanner" hidden>
+        <div>
+          <div class="main">Tracking paused</div>
+          <div class="sub" id="pauseText">Live flight updates are paused.</div>
+        </div>
+        <button class="btn btn-primary" onclick="resumeTracking()">Resume tracking</button>
+      </div>
+
+      <section class="card">
+        <div class="card-title">
+          <h2>Power</h2>
+        </div>
+        <div class="segmented" role="group" aria-label="Display power">
+          <button class="btn" id="btnOn" onclick="send('on')">ON</button>
+          <button class="btn" id="btnOff" onclick="send('off')">OFF</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">
+          <h2>Brightness</h2>
+          <span class="value-badge" id="brval">60 / 255</span>
+        </div>
+        <input type="range" min="5" max="255" value="60"
+               oninput="document.getElementById('brval').textContent=this.value+' / 255';fetch('/b?v='+this.value)">
+      </section>
+
+      <section class="card">
+        <div class="card-title">
+          <h2>Chime</h2>
+          <span class="value-badge" id="volval">55%</span>
+        </div>
+        <div class="btn-group">
+          <button class="btn btn-primary" onclick="send('chime')">Play chime</button>
+        </div>
+        <div class="control-row">
+          <div class="slider-wrap">
+            <input type="range" id="vol" min="0" max="100" value="55"
+                   oninput="document.getElementById('volval').textContent=this.value+'%'"
+                   onchange="fetch('/vol?v='+this.value)">
+          </div>
+        </div>
+      </section>
+
+      <div class="notice-inline" id="settingsNotice" hidden></div>
+
+      <section class="card">
+        <div class="card-title">
+          <h2>Alert Radius</h2>
+          <span class="value-badge" id="distBadge">—</span>
+        </div>
+        <p class="card-desc">Aircraft within this distance trigger the proximity border and chime (and display when not using <code>--all</code>).</p>
+        <div class="setting-row">
+          <div class="slider-wrap">
+            <input type="range" id="alertDistSlider" min="0.5" max="15" step="0.1" value="1.5"
+                   oninput="syncDistPreview(this.value)"
+                   onchange="saveSetting('alertDistanceNm', this.value)">
+          </div>
+          <input type="number" class="num-input" id="alertDistInput" min="0.1" max="50" step="0.1" value="1.5"
+                 aria-label="Alert radius in nautical miles"
+                 onchange="saveSetting('alertDistanceNm', this.value)">
+        </div>
+        <div class="setting-meta">
+          <span id="alertDistDefault">Default: 1.5 nm</span>
+          <button type="button" class="link-btn" id="alertDistReset" hidden
+                  onclick="resetSetting('alertDistanceNm')">Reset to default</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">
+          <h2>High-Altitude Cutoff</h2>
+          <span class="value-badge" id="altBadge">—</span>
+        </div>
+        <p class="card-desc">Aircraft at or above this altitude show a yellow border with no chime.</p>
+        <div class="setting-row">
+          <div class="slider-wrap">
+            <input type="range" id="highAltSlider" min="0" max="45000" step="500" value="30000"
+                   oninput="syncAltPreview(this.value)"
+                   onchange="saveSetting('highAltitudeFt', this.value)">
+          </div>
+          <input type="number" class="num-input" id="highAltInput" min="0" max="60000" step="100" value="30000"
+                 aria-label="High-altitude cutoff in feet"
+                 onchange="saveSetting('highAltitudeFt', this.value)">
+        </div>
+        <div class="setting-meta">
+          <span id="highAltDefault">Default: 30,000 ft</span>
+          <button type="button" class="link-btn" id="highAltReset" hidden
+                  onclick="resetSetting('highAltitudeFt')">Reset to default</button>
+        </div>
+      </section>
+      <section class="card">
+        <div class="card-title">
+          <h2>Per-Day Display & Chime Schedule</h2>
+        </div>
+        <p class="card-desc">Set display and chime quiet hours for each day (Sunday-Saturday). Times 24h. The chime only sounds while the display is scheduled ON; it is silent whenever the display is off.</p>
+        <div id="dayScheduleContainer"></div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script>
+const WHAT = {blank:'nothing drawn', color:'a solid color', image:'an image', flight:'flight info'};
+const PAUSE_WHY = {
+  image: 'Showing test image — live flight updates are paused.',
+  color: 'Showing solid color — live flight updates are paused.',
+  blank: 'Screen blanked from Test — live flight updates are paused.',
+  manual: 'Live flight updates are paused.'
+};
+
+function setConn(cls, label){
+  const pill = document.getElementById('connPill');
+  pill.className = 'conn-pill ' + cls;
+  document.getElementById('connText').textContent = label;
+}
+
+function updatePauseBanner(t){
+  const el = document.getElementById('pauseBanner');
+  if (t && t.paused) {
+    el.hidden = false;
+    document.getElementById('pauseText').textContent = PAUSE_WHY[t.reason] || PAUSE_WHY.manual;
+    return true;
+  }
+  el.hidden = true;
+  return false;
+}
+
+function refresh(){
+  const b = document.getElementById('banner');
+  const main = b.querySelector('.main'), sub = b.querySelector('.sub');
+  const statusReq = fetch('/status').then(r => {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  });
+  const trackerReq = fetch('/tracker').then(r => r.ok ? r.json() : null).catch(() => null);
+  Promise.all([statusReq, trackerReq]).then(([s, t]) => {
+    const isPaused = updatePauseBanner(t);
+    const what = WHAT[s.mode] || s.mode;
+    document.getElementById('btnOn').className = 'btn' + (s.on ? ' active-on' : '');
+    document.getElementById('btnOff').className = 'btn' + (!s.on ? ' active-off' : '');
+    if(!s.on){
+      b.className = 'banner st-off';
+      main.textContent = 'OFF — LEDs are dark';
+      sub.textContent = 'When turned on it will show: ' + what;
+      setConn('st-off', 'Display off');
+    } else if(isPaused){
+      b.className = 'banner st-blank';
+      main.textContent = 'ON — showing ' + what;
+      sub.textContent = 'Flight tracker is paused';
+      setConn('st-blank', 'Paused');
+    } else if(s.mode === 'blank'){
+      b.className = 'banner st-blank';
+      main.textContent = 'ON — blank screen';
+      sub.textContent = 'Powered on, nothing is being drawn';
+      setConn('st-blank', 'Standby');
+    } else {
+      b.className = 'banner st-live';
+      main.textContent = 'ON — showing ' + what;
+      sub.textContent = '';
+      setConn('st-live', 'Live');
+    }
+  }).catch(() => {
+    b.className = 'banner';
+    main.textContent = "Can't reach the board";
+    sub.textContent = '';
+    setConn('', 'Offline');
+  });
+}
+
+function resumeTracking(){
+  fetch('/tracker/resume', {method:'POST'}).then(refresh);
+}
+
+let settingDefaults = {alertDistanceNm: 1.5, highAltitudeFt: 30000};
+
+function fmtNm(v){
+  return Number(v).toFixed(1) + ' nm';
+}
+
+function fmtFt(v){
+  return Number(v).toLocaleString() + ' ft';
+}
+
+function showSettingsNotice(text){
+  const el = document.getElementById('settingsNotice');
+  if (text) {
+    el.textContent = text;
+    el.hidden = false;
+  } else {
+    el.hidden = true;
+  }
+}
+
+function syncDistPreview(v){
+  document.getElementById('alertDistInput').value = v;
+  document.getElementById('distBadge').textContent = fmtNm(v);
+}
+
+function syncAltPreview(v){
+  document.getElementById('highAltInput').value = v;
+  document.getElementById('altBadge').textContent = fmtFt(v);
+}
+
+function applySettings(data){
+  const v = data.values;
+  settingDefaults = data.defaults;
+
+  document.getElementById('alertDistSlider').value = Math.min(15, Math.max(0.5, v.alertDistanceNm));
+  document.getElementById('alertDistInput').value = v.alertDistanceNm;
+  document.getElementById('distBadge').textContent = fmtNm(v.alertDistanceNm);
+  document.getElementById('alertDistDefault').textContent = 'Default: ' + fmtNm(settingDefaults.alertDistanceNm);
+  document.getElementById('alertDistReset').hidden = v.alertDistanceNm === settingDefaults.alertDistanceNm;
+
+  document.getElementById('highAltSlider').value = Math.min(45000, Math.max(0, v.highAltitudeFt));
+  document.getElementById('highAltInput').value = v.highAltitudeFt;
+  document.getElementById('altBadge').textContent = fmtFt(v.highAltitudeFt);
+  document.getElementById('highAltDefault').textContent = 'Default: ' + fmtFt(settingDefaults.highAltitudeFt);
+  document.getElementById('highAltReset').hidden = v.highAltitudeFt === settingDefaults.highAltitudeFt;
+
+  showSettingsNotice('');
+  renderDaySchedule(data);
+}
+
+function loadSettings(){
+  fetch('/settings').then(r => {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }).then(applySettings).catch(() => {
+    showSettingsNotice("Can't load tracking settings right now.");
+  });
+}
+
+function saveSetting(key, rawValue){
+  const num = Number(rawValue);
+  let body;
+  if (Number.isFinite(num) && rawValue !== '' && !rawValue.includes(':')) {
+    body = {[key]: num};
+  } else {
+    body = {[key]: rawValue};
+  }
+  fetch('/settings', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body)
+  }).then(r => {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }).then(d => { applySettings(d); loadDaySchedule(); }).catch(() => {
+    showSettingsNotice('Failed to save setting.');
+  });
+}
+
+function resetSetting(key){
+  saveSetting(key, settingDefaults[key]);
+}
+
+function send(cmd){ fetch('/do?c=' + cmd).then(refresh); }
+
+// Show the saved volume when the page loads
+fetch('/vol').then(r => {
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.text();
+}).then(t => {
+  document.getElementById('vol').value = t;
+  document.getElementById('volval').textContent = t + '%';
+}).catch(() => {});
+
+const DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+
+function renderDaySchedule(data){
+  const v = data.values;
+  const container = document.getElementById('dayScheduleContainer');
+  let html = '<table style="width:100%;border-collapse:collapse"><thead><tr><th>Day</th><th>Display Start</th><th>Display End</th><th>Chime Quiet Start</th><th>Chime Quiet End</th></tr></thead><tbody>';
+  for(let i=0;i<7;i++){
+    html += `<tr><td>${DAYS[i]}</td>` +
+      `<td><input type="time" value="${v['dispStart_'+i]}" onchange="saveSetting('dispStart_${i}', this.value)"></td>` +
+      `<td><input type="time" value="${v['dispEnd_'+i]}" onchange="saveSetting('dispEnd_${i}', this.value)"></td>` +
+      `<td><input type="time" value="${v['chimeQuietStart_'+i]}" onchange="saveSetting('chimeQuietStart_${i}', this.value)"></td>` +
+      `<td><input type="time" value="${v['chimeQuietEnd_'+i]}" onchange="saveSetting('chimeQuietEnd_${i}', this.value)"></td></tr>`;
+  }
+  html += '</tbody></table>';
+  container.innerHTML = html;
+}
+
+function loadDaySchedule(){
+  fetch('/settings').then(r => r.ok ? r.json() : null).then(d => { if(d) renderDaySchedule(d); }).catch(()=>{});
+}
+
+loadSettings();
+loadDaySchedule();
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>

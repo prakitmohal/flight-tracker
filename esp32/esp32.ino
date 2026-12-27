@@ -5,16 +5,13 @@
 #include <ESPmDNS.h>
 #include <ArduinoOTA.h>
 #include <Preferences.h>
-#include "page.h"
 #include "secrets.h"
 #include "audio.h"
 
 // ---- EDIT THESE ----
 
-const char* HOSTNAME = "flight-tracker";
-const bool  FLIP_180 = true;   // the way my cables are, it's easier to mount this upside down and fix it in code
-#define MARQUEE_INTERVAL_MS (1000 / 20) // number of pixels/second. lower the demonimator to make it scroll slower
-#define PYTHON_HEARTBEAT_TIMEOUT_MS 60000UL
+const char* HOSTNAME = "matrix-driver";
+#define PYTHON_HEARTBEAT_TIMEOUT_MS 60000UL // Have the Pi send a heartbeat every 60 seconds. If it stops, turn off the display to save power and avoid burn-in.
 
 // --------------------
 
@@ -45,6 +42,8 @@ bool hasImage = false;
 bool frameBlank = false;   // true when the last Pi frame was all black
 bool alertBorderActive = false;
 bool alertBorderYellow = false;
+bool flip180 = true;
+uint8_t marqueeSpeed = 20;   // pixels/second (1-60)
 
 struct MarqueeMask {
   uint8_t *bitmap;
@@ -58,6 +57,8 @@ MarqueeMask airlineMarquee = {nullptr, 0, 0, 0, 0};
 MarqueeMask aircraftMarquee = {nullptr, 0, 0, 0, 0};
 bool marqueeActive = false;
 unsigned long lastMarqueeFrame = 0;
+
+// ---- Display ----
 
 void applyPower() {
   display->setBrightness8(isOn ? level : 0);
@@ -89,8 +90,8 @@ void presentRegion(int x0, int y0, int w, int h) {
         continue;
       }
       uint16_t c = buf[y * TOTAL_W + x];
-      if (FLIP_180) display->drawPixel(TOTAL_W - 1 - x, PANEL_H - 1 - y, c);
-      else          display->drawPixel(x, y, c);
+      if (flip180) display->drawPixel(TOTAL_W - 1 - x, PANEL_H - 1 - y, c);
+      else         display->drawPixel(x, y, c);
     }
   }
   drawAlertBorder();
@@ -99,6 +100,8 @@ void presentRegion(int x0, int y0, int w, int h) {
 void present() {
   presentRegion(0, 0, TOTAL_W, PANEL_H);
 }
+
+// ---- Marquees ----
 
 void clearMarquees() {
   free(airlineMarquee.bitmap);
@@ -153,7 +156,8 @@ void updateMarquees() {
   if (!marqueeActive) return;
   unsigned long now = millis();
   unsigned long frameGap = now - lastMarqueeFrame;
-  if (frameGap < MARQUEE_INTERVAL_MS) return;
+  unsigned long intervalMs = 1000UL / marqueeSpeed;
+  if (frameGap < intervalMs) return;
   lastMarqueeFrame = now;
   if (airlineMarquee.bitmap) {
     airlineMarquee.offset = (airlineMarquee.offset + 1) % airlineMarquee.width;
@@ -184,6 +188,8 @@ void drawScreen() {
   present();
 }
 
+// ---- Persistent Storage ----
+
 void saveState() {
   prefs.begin("matrix", false);
   prefs.putUChar("mode", (uint8_t)mode);
@@ -204,9 +210,13 @@ void loadState() {
   fillColor = prefs.getUShort("color", 0x07E0);
   hasImage = prefs.getBool("has", false);
   if (hasImage) prefs.getBytes("img", imgBuf, sizeof(imgBuf));
+  flip180 = prefs.getBool("flip180", true);
+  marqueeSpeed = constrain(prefs.getUChar("mspeed", 20), 1, 60);
   prefs.end();
   if (mode == MODE_IMAGE && !hasImage) mode = MODE_BLANK;
 }
+
+// ---- HTTP Handlers ----
 
 void handleImage() {
   String hex = server.arg("plain");
@@ -481,6 +491,40 @@ void handleVolume() {
   server.send(200, "text/plain", String(chimeVolume));
 }
 
+void handleConfig() {
+  bool changed = false;
+  bool flipped = false;
+  if (server.hasArg("flip180")) {
+    String val = server.arg("flip180");
+    bool nextFlip = (val == "1" || val == "true");
+    if (nextFlip != flip180) {
+      flip180 = nextFlip;
+      flipped = true;
+      changed = true;
+    }
+  }
+  if (server.hasArg("scrollSpeed")) {
+    uint8_t nextSpeed = constrain(server.arg("scrollSpeed").toInt(), 1, 60);
+    if (nextSpeed != marqueeSpeed) {
+      marqueeSpeed = nextSpeed;
+      changed = true;
+    }
+  }
+  if (changed) {
+    prefs.begin("matrix", false);
+    prefs.putBool("flip180", flip180);
+    prefs.putUChar("mspeed", marqueeSpeed);
+    prefs.end();
+    if (flipped) present();
+  }
+  String s = "{\"flip180\":";
+  s += flip180 ? "true" : "false";
+  s += ",\"scrollSpeed\":";
+  s += String(marqueeSpeed);
+  s += "}";
+  server.send(200, "application/json", s);
+}
+
 void handleHeartbeat() {
   lastPythonHeartbeat = millis();
   if (pythonHeartbeatTimedOut) {
@@ -506,6 +550,8 @@ void handleStatus() {
   s += "\"}";
   server.send(200, "application/json", s);
 }
+
+// ---- Setup & Loop ----
 
 void setup() {
   Serial.begin(115200);
@@ -540,12 +586,12 @@ void setup() {
   server.on("/status", handleStatus);
   server.on("/alert", handleAlertBorder);
   server.on("/vol", handleVolume);
+  server.on("/config", handleConfig);
   server.on("/frame", HTTP_POST, handleFrame);
   server.on("/region", HTTP_POST, handleRegion);
   server.on("/dynamic", HTTP_POST, handleDynamicRegion);
   server.on("/marquee", HTTP_POST, handleMarquee);
   server.on("/heartbeat", handleHeartbeat);
-  server.on("/", []() { server.send_P(200, "text/html", PAGE); });
   server.on("/do", handleCommand);
   server.on("/color", handleColor);
   server.on("/img", HTTP_POST, handleImage);
