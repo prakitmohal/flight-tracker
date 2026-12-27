@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flight Tracker - Test</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-icon">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+          <path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/>
+        </svg>
+      </div>
+      <span>Flight Tracker</span>
+    </div>
+
+    <nav class="nav-list" aria-label="Primary">
+      <a class="nav-item" href="/">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c0 .69.4 1.31 1.02 1.6.16.07.33.11.49.11H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+        Settings
+      </a>
+      <a class="nav-item active" href="/test">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9 3h6"/>
+          <path d="M10 3v6l-4.5 7.5A2 2 0 0 0 7.2 19.5h9.6a2 2 0 0 0 1.7-3L14 9V3"/>
+        </svg>
+        Test
+      </a>
+      <a class="nav-item" href="/advanced">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="4" y1="21" x2="4" y2="14"/>
+          <line x1="4" y1="10" x2="4" y2="3"/>
+          <line x1="12" y1="21" x2="12" y2="12"/>
+          <line x1="12" y1="8" x2="12" y2="3"/>
+          <line x1="20" y1="21" x2="20" y2="16"/>
+          <line x1="20" y1="12" x2="20" y2="3"/>
+          <line x1="1" y1="14" x2="7" y2="14"/>
+          <line x1="9" y1="8" x2="15" y2="8"/>
+          <line x1="17" y1="16" x2="23" y2="16"/>
+        </svg>
+        Advanced
+      </a>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="conn-pill" id="connPill">
+        <span class="dot"></span>
+        <span id="connText">Connecting...</span>
+      </div>
+    </div>
+  </aside>
+
+  <main class="content">
+    <div class="container">
+      <header class="page-header">
+        <h1>Test</h1>
+        <p>Send a solid color or 32&times;32 image directly to the LED panel.</p>
+      </header>
+
+      <div class="banner" id="banner">
+        <span class="dot"></span>
+        <div>
+          <div class="main">Connecting...</div>
+          <div class="sub"></div>
+        </div>
+      </div>
+
+      <div class="pause-banner" id="pauseBanner" hidden>
+        <div>
+          <div class="main">Tracking paused</div>
+          <div class="sub" id="pauseText">Live flight updates are paused.</div>
+        </div>
+        <button class="btn btn-primary" onclick="resumeTracking()">Resume tracking</button>
+      </div>
+
+      <section class="card">
+        <div class="card-title">
+          <h2>Solid Color</h2>
+          <span class="value-badge" id="hexval">#00ff00</span>
+        </div>
+        <p class="card-desc">Updates live on the display while dragging.</p>
+        <div class="color-row">
+          <input type="color" id="picker" value="#00ff00" aria-label="Pick panel color">
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">
+          <h2>Image Upload (32&times;32)</h2>
+        </div>
+        <p class="card-desc">Centered and scaled to fit a 32&times;32 canvas on black.</p>
+        <div class="upload-layout">
+          <div class="preview-box">
+            <canvas id="preview" width="32" height="32"></canvas>
+          </div>
+          <div class="upload-controls">
+            <input type="file" id="file" accept="image/*">
+            <div class="btn-group">
+              <button class="btn btn-primary" onclick="upload()">Upload</button>
+              <button class="btn" onclick="send('clear')">Blank screen</button>
+            </div>
+            <div id="status"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script>
+const WHAT = {blank:'nothing drawn', color:'a solid color', image:'an image', flight:'flight info'};
+const PAUSE_WHY = {
+  image: 'Showing test image — live flight updates are paused.',
+  color: 'Showing solid color — live flight updates are paused.',
+  blank: 'Screen blanked from Test — live flight updates are paused.',
+  manual: 'Live flight updates are paused.'
+};
+
+function status(t){ document.getElementById('status').textContent = t; }
+
+function setConn(cls, label){
+  const pill = document.getElementById('connPill');
+  pill.className = 'conn-pill ' + cls;
+  document.getElementById('connText').textContent = label;
+}
+
+function updatePauseBanner(t){
+  const el = document.getElementById('pauseBanner');
+  if (t && t.paused) {
+    el.hidden = false;
+    document.getElementById('pauseText').textContent = PAUSE_WHY[t.reason] || PAUSE_WHY.manual;
+    return true;
+  }
+  el.hidden = true;
+  return false;
+}
+
+function refresh(){
+  const b = document.getElementById('banner');
+  const main = b.querySelector('.main'), sub = b.querySelector('.sub');
+  const statusReq = fetch('/status').then(r => {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  });
+  const trackerReq = fetch('/tracker').then(r => r.ok ? r.json() : null).catch(() => null);
+  Promise.all([statusReq, trackerReq]).then(([s, t]) => {
+    const isPaused = updatePauseBanner(t);
+    const what = WHAT[s.mode] || s.mode;
+    if(!s.on){
+      b.className = 'banner st-off';
+      main.textContent = 'OFF — LEDs are dark';
+      sub.textContent = 'When turned on it will show: ' + what;
+      setConn('st-off', 'Display off');
+    } else if(isPaused){
+      b.className = 'banner st-blank';
+      main.textContent = 'ON — showing ' + what;
+      sub.textContent = 'Flight tracker is paused';
+      setConn('st-blank', 'Paused');
+    } else if(s.mode === 'blank'){
+      b.className = 'banner st-blank';
+      main.textContent = 'ON — blank screen';
+      sub.textContent = 'Powered on, nothing is being drawn';
+      setConn('st-blank', 'Standby');
+    } else {
+      b.className = 'banner st-live';
+      main.textContent = 'ON — showing ' + what;
+      sub.textContent = '';
+      setConn('st-live', 'Live');
+    }
+  }).catch(() => {
+    b.className = 'banner';
+    main.textContent = "Can't reach the board";
+    sub.textContent = '';
+    setConn('', 'Offline');
+  });
+}
+
+function resumeTracking(){
+  fetch('/tracker/resume', {method:'POST'}).then(refresh);
+}
+
+function send(cmd){ fetch('/do?c=' + cmd).then(refresh); }
+
+// Color picker: send live while dragging, at most every 100 ms
+let last = 0, timer = null;
+const picker = document.getElementById('picker');
+function sendColor(){
+  fetch('/color?hex=' + picker.value.substring(1)).then(refresh);
+}
+picker.addEventListener('input', () => {
+  document.getElementById('hexval').textContent = picker.value;
+  const now = Date.now();
+  if (now - last > 100) { last = now; sendColor(); }
+  else { clearTimeout(timer); timer = setTimeout(sendColor, 100); }
+});
+
+// Draw chosen image onto the 32x32 preview canvas
+const previewCanvas = document.getElementById('preview');
+const previewCtx = previewCanvas.getContext('2d');
+previewCtx.fillStyle = '#000';
+previewCtx.fillRect(0, 0, 32, 32);
+
+function drawPreview(file){
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      previewCtx.fillStyle = '#000';
+      previewCtx.fillRect(0, 0, 32, 32);
+      const s = Math.min(32 / img.width, 32 / img.height);
+      const w = img.width * s, h = img.height * s;
+      previewCtx.drawImage(img, (32 - w) / 2, (32 - h) / 2, w, h);
+      URL.revokeObjectURL(objectUrl);
+      resolve();
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Could not load image'));
+    };
+    img.src = objectUrl;
+  });
+}
+
+document.getElementById('file').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  drawPreview(f).then(() => status('')).catch(() => status('Could not preview file'));
+});
+
+function upload(){
+  const f = document.getElementById('file').files[0];
+  if(!f){ status('Pick a file first'); return; }
+  drawPreview(f).then(() => {
+    const d = previewCtx.getImageData(0, 0, 32, 32).data;
+    let hex = '';
+    for(let i=0;i<d.length;i+=4){
+      const v = ((d[i]&0xF8)<<8) | ((d[i+1]&0xFC)<<3) | (d[i+2]>>3);
+      hex += v.toString(16).padStart(4,'0');
+    }
+    status('Uploading...');
+    fetch('/img', {method:'POST', body:hex})
+      .then(r => r.text().then(t => {
+        if (!r.ok) throw new Error(t || ('HTTP ' + r.status));
+        status(t);
+        refresh();
+      }))
+      .catch(() => status('Upload failed'));
+  }).catch(() => status('Could not load image'));
+}
+
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>
