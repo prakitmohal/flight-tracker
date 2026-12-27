@@ -16,10 +16,7 @@ import web_server
 ##########################################################
 # User Configurable Settings
 
-# Proximity limit for normal display and alerts; --all only bypasses display filtering.
-# If a plane is too high don't do a loud chime, just turn the background yellow
-ALERT_DISTANCE_NM = 1.5
-HIGH_ALTITUDE_ALERT_FT = 30000
+# Alert distance and high-altitude cutoff are configured in the web UI (saved in settings.json).
 
 # Set False to disable all AeroAPI network lookups.
 AEROAPI_ENABLED = False
@@ -54,8 +51,8 @@ Message = namedtuple("Message", [
 ], defaults=(None,))
 
 
-def is_high_altitude(altitude):
-    return renderer.is_numeric_altitude(altitude) and altitude >= HIGH_ALTITUDE_ALERT_FT
+def is_high_altitude(altitude, threshold_ft):
+    return renderer.is_numeric_altitude(altitude) and altitude >= threshold_ft
 
 
 def is_display_scheduled(now):
@@ -297,10 +294,14 @@ def main():
     aeroapi_routes = {}
     display_power_active = None
     tracker_state = web_server.TrackerState()
+    tracker_settings = web_server.TrackerSettings()
 
     try:
         web_server.start_in_background(
-            board_url, port=WEB_PORT, tracker_state=tracker_state
+            board_url,
+            port=WEB_PORT,
+            tracker_state=tracker_state,
+            tracker_settings=tracker_settings,
         )
     except OSError as e:
         print(f"Web UI failed to start on port {WEB_PORT}: {e}")
@@ -377,10 +378,13 @@ def main():
         fetch_seconds = time.monotonic() - fetch_started
 
         scan_started = time.monotonic()
+        current_settings = tracker_settings.get()
+        alert_distance_nm = current_settings["alertDistanceNm"]
+        high_altitude_ft = current_settings["highAltitudeFt"]
         flight_data = parse_planes(data, my_coords)
         selected_plane = None
         closest = min(flight_data, key=lambda plane: plane.distance, default=None)
-        nearby = closest is not None and closest.distance <= ALERT_DISTANCE_NM
+        nearby = closest is not None and closest.distance <= alert_distance_nm
 
         displayed_plane = next(
             (plane for plane in flight_data
@@ -397,7 +401,7 @@ def main():
             elif nearby:
                 displayed_is_nearby = (
                     displayed_plane is not None
-                    and displayed_plane.distance <= ALERT_DISTANCE_NM
+                    and displayed_plane.distance <= alert_distance_nm
                 )
                 selected_plane = (
                     displayed_plane
@@ -411,7 +415,7 @@ def main():
             and flight_key(selected_plane) != displayed_flight_key
         )
         high_altitude_alert = (
-            nearby and closest is not None and is_high_altitude(closest.altitude)
+            nearby and closest is not None and is_high_altitude(closest.altitude, high_altitude_ft)
         )
 
         scan_seconds = time.monotonic() - scan_started

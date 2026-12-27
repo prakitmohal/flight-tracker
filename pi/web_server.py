@@ -1,6 +1,7 @@
 import argparse
 import configparser
 import json
+import math
 import threading
 import urllib.error
 import urllib.parse
@@ -12,6 +13,12 @@ DEFAULT_BOARD_URL = "http://matrix-driver.local/frame"
 DEFAULT_PORT = 8090
 MAX_POST_BYTES = 64 * 1024
 
+DEFAULT_SETTINGS = {
+    "alertDistanceNm": 1.5,
+    "highAltitudeFt": 30000,
+}
+
+SETTINGS_PATH = Path(__file__).resolve().parent / "settings.json"
 WEB_DIR = Path(__file__).resolve().parent / "web"
 PAGE_ROUTES = {
     "/": (WEB_DIR / "index.html", "text/html; charset=utf-8"),
@@ -24,6 +31,93 @@ PAGE_ROUTES = {
 }
 GET_PROXY_PATHS = {"/status", "/do", "/color", "/b", "/vol", "/config"}
 POST_PROXY_PATHS = {"/img"}
+
+
+def _validate_alert_distance(value):
+    if isinstance(value, bool):
+        raise ValueError("alertDistanceNm must be a number")
+    num = float(value)
+    if not math.isfinite(num):
+        raise ValueError("alertDistanceNm must be finite")
+    return round(min(50.0, max(0.1, num)), 1)
+
+
+def _validate_high_altitude(value):
+    if isinstance(value, bool):
+        raise ValueError("highAltitudeFt must be a number")
+    num = float(value)
+    if not math.isfinite(num):
+        raise ValueError("highAltitudeFt must be finite")
+    return int(round(min(60000.0, max(0.0, num))))
+
+
+SETTING_VALIDATORS = {
+    "alertDistanceNm": _validate_alert_distance,
+    "highAltitudeFt": _validate_high_altitude,
+}
+
+
+class TrackerSettings:
+    def __init__(self, path=None):
+        self._lock = threading.Lock()
+        self.path = Path(path) if path is not None else SETTINGS_PATH
+        self._values = dict(DEFAULT_SETTINGS)
+        self._load()
+
+    def _load(self):
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if not isinstance(raw, dict):
+            return
+        for key, validator in SETTING_VALIDATORS.items():
+            if key in raw:
+                try:
+                    self._values[key] = validator(raw[key])
+                except (TypeError, ValueError):
+                    pass
+
+    def _save(self):
+        tmp_path = self.path.with_suffix(self.path.suffix + ".tmp")
+        tmp_path.write_text(json.dumps(self._values, indent=2) + "\n", encoding="utf-8")
+        tmp_path.replace(self.path)
+
+    def get(self):
+        with self._lock:
+            return dict(self._values)
+
+    def payload(self):
+        with self._lock:
+            return {
+                "values": dict(self._values),
+                "defaults": dict(DEFAULT_SETTINGS),
+            }
+
+    def update(self, updates):
+        if not isinstance(updates, dict):
+            raise ValueError("Expected a JSON object")
+        with self._lock:
+            next_values = dict(self._values)
+            for key, value in updates.items():
+                if key not in SETTING_VALIDATORS:
+                    raise ValueError(f"Unknown setting: {key}")
+                next_values[key] = SETTING_VALIDATORS[key](value)
+            self._values = next_values
+            self._save()
+            return {
+                "values": dict(self._values),
+                "defaults": dict(DEFAULT_SETTINGS),
+            }
+
+    def reset(self):
+        with self._lock:
+            self._values = dict(DEFAULT_SETTINGS)
+            self._save()
+            return {
+                "values": dict(self._values),
+                "defaults": dict(DEFAULT_SETTINGS),
+            }
 
 
 class TrackerState:
@@ -62,6 +156,9 @@ class TrackerState:
             self._reason = None
             if was_paused:
                 self._resume_pending = True
+        self._wake_event.set()
+
+    def wake(self):
         self._wake_event.set()
 
     def consume_resume(self):
@@ -109,7 +206,9 @@ def pause_reason_for_request(method, path, query):
     return None
 
 
-def make_handler(base_url, tracker_state=None, verbose=False):
+def make_handler(base_url, tracker_state=None, tracker_settings=None, verbose=False):
+    settings = tracker_settings if tracker_settings is not None else TrackerSettings()
+
     class FlightTrackerHandler(BaseHTTPRequestHandler):
         def log_message(self, format, *args):
             if verbose:
@@ -129,6 +228,20 @@ def make_handler(base_url, tracker_state=None, verbose=False):
             self.send_bytes(
                 status_code, body, "application/json; charset=utf-8", no_store=True
             )
+
+        def read_body(self):
+            length_header = self.headers.get("Content-Length")
+            try:
+                length = int(length_header)
+            except (TypeError, ValueError):
+                self.send_bytes(400, b"Invalid Content-Length", "text/plain; charset=utf-8")
+                return None
+
+            if length < 0 or length > MAX_POST_BYTES:
+                self.send_bytes(413, b"Payload too large", "text/plain; charset=utf-8")
+                return None
+
+            return self.rfile.read(length)
 
         def proxy(self, method, target_path, body=None, content_type=None, timeout=5):
             parsed = urllib.parse.urlsplit(self.path)
@@ -196,6 +309,10 @@ def make_handler(base_url, tracker_state=None, verbose=False):
                     self.send_json(200, tracker_state.snapshot())
                 return
 
+            if path == "/settings":
+                self.send_json(200, settings.payload())
+                return
+
             if path in GET_PROXY_PATHS:
                 self.proxy("GET", path, timeout=5)
                 return
@@ -212,33 +329,57 @@ def make_handler(base_url, tracker_state=None, verbose=False):
                     self.send_json(200, tracker_state.snapshot())
                 return
 
+            if path == "/settings":
+                body = self.read_body()
+                if body is None:
+                    return
+                try:
+                    updates = json.loads(body.decode("utf-8"))
+                    payload = settings.update(updates)
+                except (UnicodeDecodeError, ValueError) as e:
+                    self.send_json(400, {"error": str(e)})
+                    return
+                if tracker_state is not None:
+                    tracker_state.wake()
+                self.send_json(200, payload)
+                return
+
+            if path == "/settings/reset":
+                payload = settings.reset()
+                if tracker_state is not None:
+                    tracker_state.wake()
+                self.send_json(200, payload)
+                return
+
             if path not in POST_PROXY_PATHS:
                 self.send_bytes(404, b"Not found", "text/plain; charset=utf-8")
                 return
 
-            length_header = self.headers.get("Content-Length")
-            try:
-                length = int(length_header)
-            except (TypeError, ValueError):
-                self.send_bytes(400, b"Invalid Content-Length", "text/plain; charset=utf-8")
+            body = self.read_body()
+            if body is None:
                 return
-
-            if length < 0 or length > MAX_POST_BYTES:
-                self.send_bytes(413, b"Payload too large", "text/plain; charset=utf-8")
-                return
-
-            body = self.rfile.read(length)
             content_type = self.headers.get("Content-Type", "text/plain")
             self.proxy("POST", path, body=body, content_type=content_type, timeout=10)
 
     return FlightTrackerHandler
 
 
-def start_in_background(board_url, host="0.0.0.0", port=DEFAULT_PORT, tracker_state=None):
+def start_in_background(
+    board_url,
+    host="0.0.0.0",
+    port=DEFAULT_PORT,
+    tracker_state=None,
+    tracker_settings=None,
+):
     base_url = board_base_url(board_url)
     server = ThreadingHTTPServer(
         (host, port),
-        make_handler(base_url, tracker_state=tracker_state, verbose=False),
+        make_handler(
+            base_url,
+            tracker_state=tracker_state,
+            tracker_settings=tracker_settings,
+            verbose=False,
+        ),
     )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -257,7 +398,12 @@ def main():
     base_url = board_base_url(url)
     server = ThreadingHTTPServer(
         (args.host, args.port),
-        make_handler(base_url, tracker_state=None, verbose=True),
+        make_handler(
+            base_url,
+            tracker_state=None,
+            tracker_settings=TrackerSettings(),
+            verbose=True,
+        ),
     )
     print(f"Web UI serving on http://{args.host}:{args.port} (board: {base_url})")
     try:
