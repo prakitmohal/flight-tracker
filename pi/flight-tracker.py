@@ -1,4 +1,4 @@
-import os, requests, time, geopy.distance, argparse, base64, datetime, re, configparser, math, routes, aircraft_names, aeroapi
+import os, requests, time, geopy.distance, argparse, base64, datetime, re, configparser, math, routes, aircraft_names, aeroapi, web_server
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from collections import namedtuple
 from functools import lru_cache
@@ -30,6 +30,7 @@ WEEKDAY_CHIME_QUIET_END = datetime.time(17, 0)
 # How often to refresh the display, in seconds.
 REFRESH_INTERVAL_SECONDS = 5
 SLOW_OPERATION_LOG_THRESHOLD_SECONDS = 0.25
+WEB_PORT = web_server.DEFAULT_PORT
 
 # Row positions on the 128x64 display. Change these to move a line vertically.
 FLIGHT_NUMBER_Y = 7
@@ -57,7 +58,7 @@ DOWN_ARROW = "↓"
 
 W, H = 128, 64
 FEEDER_DATA_PATH = "/data/aircraft.json"
-BOARD_URL = "http://flight-tracker.local/frame"
+BOARD_URL = "http://matrix-driver.local/frame"
 LOGO_SIZE = 34
 NAME_FONT_SIZE = 12
 NAME_WIDTH = 124
@@ -645,6 +646,14 @@ alert_state = None
 aeroapi_alert_active = False
 aeroapi_routes = {}
 display_power_active = None
+tracker_state = web_server.TrackerState()
+
+try:
+    web_server.start_in_background(
+        boardUrl, port=WEB_PORT, tracker_state=tracker_state
+    )
+except OSError as e:
+    print(f"Web UI failed to start on port {WEB_PORT}: {e}")
 
 while(1):
     iteration_started = time.monotonic()
@@ -669,12 +678,25 @@ while(1):
     display_scheduled = is_display_scheduled(current_time)
     chime_scheduled = is_chime_scheduled(current_time)
 
+    resumed = tracker_state.consume_resume()
+    if resumed:
+        displayed_flight_key = None
+        last_display_signature = None
+        alert_state = None
+    paused = tracker_state.is_paused()
+
     heartbeat_started = time.monotonic()
     try:
         send_heartbeat(display_scheduled)
     except requests.RequestException as e:
         print("Board heartbeat failed:", e)
     PERFORMANCE_TIMINGS["heartbeat_post"] = time.monotonic() - heartbeat_started
+
+    if paused:
+        tracker_state.wait(
+            max(0, REFRESH_INTERVAL_SECONDS - (time.monotonic() - iteration_started))
+        )
+        continue
 
     if display_scheduled != display_power_active:
         if not display_scheduled:
@@ -812,21 +834,25 @@ while(1):
         else "normal" if border_active
         else "off"
     )
-    if next_alert_state != alert_state:
-        try:
-            set_alert_border(
-                border_active,
-                border_active and chime_scheduled and not high_altitude_alert,
-                high_altitude_alert,
-            )
-        except requests.RequestException as e:
-            print("Board proximity alert failed:", e)
-        else:
-            alert_state = next_alert_state
+    with tracker_state.board_lock:
+        paused = tracker_state.is_paused()
+        if not paused and next_alert_state != alert_state:
+            try:
+                set_alert_border(
+                    border_active,
+                    border_active and chime_scheduled and not high_altitude_alert,
+                    high_altitude_alert,
+                )
+            except requests.RequestException as e:
+                print("Board proximity alert failed:", e)
+            else:
+                alert_state = next_alert_state
     PERFORMANCE_TIMINGS["alert_post"] = time.monotonic() - alert_started
 
     display_started = time.monotonic()
-    if display_scheduled and selected_plane is not None:
+    if paused:
+        pass
+    elif display_scheduled and selected_plane is not None:
         flightNum = selected_plane.flightNum
         origin = ""
         destination = ""
@@ -853,63 +879,67 @@ while(1):
             selected_plane.distance, selected_plane.speed,
             selected_plane.baro_rate)
 
-        try:
-            if restart_marquee:
-                print("\nGathering info on flight", flightNum)
-                show_message(message)
-                displayed_flight_key = flight_key(selected_plane)
-                last_display_signature = display_signature(message)
-            else:
-                signature = display_signature(message)
-                if signature != last_display_signature:
-                    frame = render(message)
-                    if (
-                        last_display_signature is None
-                        or signature[1] != last_display_signature[1]
-                        or signature[6:] != last_display_signature[6:]
-                    ):
-                        send_frame(frame, preserve_marquee=True)
+        with tracker_state.board_lock:
+            if not tracker_state.is_paused():
+                try:
+                    if restart_marquee:
+                        print("\nGathering info on flight", flightNum)
+                        show_message(message)
+                        displayed_flight_key = flight_key(selected_plane)
+                        last_display_signature = display_signature(message)
                     else:
-                        flight_line_changed = (
-                            signature[0] != last_display_signature[0]
-                            or signature[2] != last_display_signature[2]
-                        )
-                        altitude_heading_changed = (
-                            signature[3:5] != last_display_signature[3:5]
-                        )
-                        route_changed = signature[5] != last_display_signature[5]
-                        if route_changed and (
-                            flight_line_changed or altitude_heading_changed
-                        ):
-                            send_dynamic_region(
-                                frame,
-                                (DYNAMIC_TEXT_X, 0, W, ROUTE_Y - 5),
-                            )
-                            send_region(
-                                frame,
-                                (DYNAMIC_TEXT_X, ROUTE_Y - 5, W, ROUTE_REGION_BOTTOM),
-                            )
-                        elif route_changed:
-                            send_region(
-                                frame,
-                                (
-                                    DYNAMIC_TEXT_X, ROUTE_Y - 5,
-                                    W, ROUTE_REGION_BOTTOM,
-                                ),
-                            )
-                        elif flight_line_changed or altitude_heading_changed:
-                            send_dynamic_region(
-                                frame,
-                                (DYNAMIC_TEXT_X, 0, W, ROUTE_Y - 5),
-                            )
-                    last_display_signature = signature
-        except requests.RequestException as e:
-            print("Board update failed:", e)
-            displayed_flight_key = None
-            last_display_signature = None
-    elif display_scheduled and last_display_signature is not None and blank_screen():
-        displayed_flight_key = None
-        last_display_signature = None
+                        signature = display_signature(message)
+                        if signature != last_display_signature:
+                            frame = render(message)
+                            if (
+                                last_display_signature is None
+                                or signature[1] != last_display_signature[1]
+                                or signature[6:] != last_display_signature[6:]
+                            ):
+                                send_frame(frame, preserve_marquee=True)
+                            else:
+                                flight_line_changed = (
+                                    signature[0] != last_display_signature[0]
+                                    or signature[2] != last_display_signature[2]
+                                )
+                                altitude_heading_changed = (
+                                    signature[3:5] != last_display_signature[3:5]
+                                )
+                                route_changed = signature[5] != last_display_signature[5]
+                                if route_changed and (
+                                    flight_line_changed or altitude_heading_changed
+                                ):
+                                    send_dynamic_region(
+                                        frame,
+                                        (DYNAMIC_TEXT_X, 0, W, ROUTE_Y - 5),
+                                    )
+                                    send_region(
+                                        frame,
+                                        (DYNAMIC_TEXT_X, ROUTE_Y - 5, W, ROUTE_REGION_BOTTOM),
+                                    )
+                                elif route_changed:
+                                    send_region(
+                                        frame,
+                                        (
+                                            DYNAMIC_TEXT_X, ROUTE_Y - 5,
+                                            W, ROUTE_REGION_BOTTOM,
+                                        ),
+                                    )
+                                elif flight_line_changed or altitude_heading_changed:
+                                    send_dynamic_region(
+                                        frame,
+                                        (DYNAMIC_TEXT_X, 0, W, ROUTE_Y - 5),
+                                    )
+                            last_display_signature = signature
+                except requests.RequestException as e:
+                    print("Board update failed:", e)
+                    displayed_flight_key = None
+                    last_display_signature = None
+    elif display_scheduled and (last_display_signature is not None or resumed):
+        with tracker_state.board_lock:
+            if not tracker_state.is_paused() and blank_screen():
+                displayed_flight_key = None
+                last_display_signature = None
     elif not display_scheduled:
         displayed_flight_key = None
         last_display_signature = None
@@ -948,5 +978,5 @@ while(1):
             f"alert GET {PERFORMANCE_TIMINGS['alert_post']:.2f}s, "
             f"power GET {PERFORMANCE_TIMINGS['power_post']:.2f}s, "
             f"heartbeat GET {PERFORMANCE_TIMINGS['heartbeat_post']:.2f}s)")
-    time.sleep(max(0, REFRESH_INTERVAL_SECONDS - iteration_seconds))
+    tracker_state.wait(max(0, REFRESH_INTERVAL_SECONDS - iteration_seconds))
 

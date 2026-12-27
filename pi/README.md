@@ -10,13 +10,29 @@ On first run, the tracker downloads the airline and route data, so the Pi also
 needs network access. If the download is unavailable, the tracker can still run
 but airline names and route information may be limited.
 
-The board is normally reached at `http://flight-tracker.local`. If that name
+The board is normally reached at `http://matrix-driver.local`. If that name
 does not resolve (common when running from WSL), set `boardUrl` in `keys.ini`
 to the board's IP address, including `/frame`, for example:
 `http://192.168.1.50/frame`.
 
 Run it by going
 - python3 flight-tracker.py
+
+## Web UI
+
+When `flight-tracker.py` runs, it also serves the control page on port `8090`:
+
+- `http://<pi-ip>:8090/` — ON/OFF, brightness, chime, and volume
+- `http://<pi-ip>:8090/test` — color picker, 32x32 image uploader, and blank screen
+- `http://<pi-ip>:8090/advanced` — scroll speed and 180-degree display orientation (saved on the board)
+
+Edit `pi/web/index.html`, `pi/web/test.html`, `pi/web/advanced.html`, or `pi/web/style.css` and refresh the browser—no ESP32 reflash needed. All API calls are proxied to `boardUrl` from `keys.ini`.
+
+To run the web UI by itself (without the tracker loop):
+
+```bash
+python3 web_server.py
+```
 
 # Parameters
 
