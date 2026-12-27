@@ -21,17 +21,11 @@ import web_server
 # Set False to disable all AeroAPI network lookups.
 AEROAPI_ENABLED = False
 
-# Set False for testing; test mode ignores the time schedules.
-PRODUCTION_MODE = False
-
 # Schedule uses the Raspberry Pi's local timezone.
-DISPLAY_START_TIME = datetime.time(9, 0)
 DISPLAY_END_TIME = datetime.time(21, 0)
-WEEKDAY_CHIME_QUIET_START = datetime.time(9, 0)
-WEEKDAY_CHIME_QUIET_END = datetime.time(17, 0)
 
 # How often to refresh the display, in seconds.
-REFRESH_INTERVAL_SECONDS = 5
+refresh_interval_seconds = 5
 SLOW_OPERATION_LOG_THRESHOLD_SECONDS = 0.25
 WEB_PORT = web_server.DEFAULT_PORT
 
@@ -55,23 +49,48 @@ def is_high_altitude(altitude, threshold_ft):
     return renderer.is_numeric_altitude(altitude) and altitude >= threshold_ft
 
 
-def is_display_scheduled(now):
-    return (
-        not PRODUCTION_MODE
-        or DISPLAY_START_TIME <= now.time() < DISPLAY_END_TIME
-    )
+def _time_str_to_minutes(value):
+    if not value:
+        return None
+    parts = value.strip().split(":")
+    if len(parts) != 2:
+        return None
+    try:
+        return int(parts[0]) * 60 + int(parts[1])
+    except ValueError:
+        return None
 
 
-def is_chime_scheduled(now):
-    if not PRODUCTION_MODE:
+def is_display_scheduled(now, settings=None):
+    if settings is None:
+        settings = {}
+    day = (now.weekday() + 1) % 7
+    start = _time_str_to_minutes(settings.get(f"dispStart_{day}", "09:00"))
+    end = _time_str_to_minutes(settings.get(f"dispEnd_{day}", "21:00"))
+    if start is None or end is None or start == end:
+        return False
+    now_min = now.hour * 60 + now.minute
+    if start < end:
+        return start <= now_min < end
+    return now_min >= start or now_min < end
+
+
+def is_chime_scheduled(now, settings=None):
+    if settings is None:
+        settings = {}
+    if not is_display_scheduled(now, settings):
+        return False
+    day = (now.weekday() + 1) % 7
+    quiet_start = _time_str_to_minutes(settings.get(f"chimeQuietStart_{day}", ""))
+    quiet_end = _time_str_to_minutes(settings.get(f"chimeQuietEnd_{day}", ""))
+    if quiet_start is None or quiet_end is None or quiet_start == quiet_end:
         return True
-
-    current_time = now.time()
-    quiet_hours = (
-        now.weekday() < 5
-        and WEEKDAY_CHIME_QUIET_START <= current_time < WEEKDAY_CHIME_QUIET_END
-    )
-    return is_display_scheduled(now) and not quiet_hours
+    now_min = now.hour * 60 + now.minute
+    if quiet_start < quiet_end:
+        quiet = quiet_start <= now_min < quiet_end
+    else:
+        quiet = now_min >= quiet_start or now_min < quiet_end
+    return not quiet
 
 
 def flight_key(plane):
@@ -325,8 +344,13 @@ def main():
         }
 
         current_time = datetime.datetime.now()
-        display_scheduled = is_display_scheduled(current_time)
-        chime_scheduled = is_chime_scheduled(current_time)
+        current_settings = tracker_settings.get()
+        alert_distance_nm = current_settings["alertDistanceNm"]
+        high_altitude_ft = current_settings["highAltitudeFt"]
+        aeroapi_enabled = current_settings["aeroapiEnabled"]
+        refresh_interval_seconds = current_settings["refreshIntervalSeconds"]
+        display_scheduled = is_display_scheduled(current_time, current_settings)
+        chime_scheduled = is_chime_scheduled(current_time, current_settings)
 
         resumed = tracker_state.consume_resume()
         if resumed:
@@ -344,7 +368,7 @@ def main():
 
         if paused:
             tracker_state.wait(
-                max(0, REFRESH_INTERVAL_SECONDS - (time.monotonic() - iteration_started))
+                max(0, refresh_interval_seconds - (time.monotonic() - iteration_started))
             )
             continue
 
@@ -372,15 +396,12 @@ def main():
         except (requests.RequestException, ValueError) as e:
             print("Could not read aircraft feeder:", e)
             tracker_state.wait(
-                max(0, REFRESH_INTERVAL_SECONDS - (time.monotonic() - iteration_started))
+                max(0, refresh_interval_seconds - (time.monotonic() - iteration_started))
             )
             continue
         fetch_seconds = time.monotonic() - fetch_started
 
         scan_started = time.monotonic()
-        current_settings = tracker_settings.get()
-        alert_distance_nm = current_settings["alertDistanceNm"]
-        high_altitude_ft = current_settings["highAltitudeFt"]
         flight_data = parse_planes(data, my_coords)
         selected_plane = None
         closest = min(flight_data, key=lambda plane: plane.distance, default=None)
@@ -428,7 +449,7 @@ def main():
         border_active = nearby and display_scheduled
         high_altitude_alert = border_active and high_altitude_alert
         if (
-            AEROAPI_ENABLED
+            aeroapi_enabled
             and border_active
             and not high_altitude_alert
             and not aeroapi_alert_active
@@ -450,7 +471,7 @@ def main():
                 print("AeroAPI lookup failed:", e)
             timings["aeroapi_lookup"] = time.monotonic() - aeroapi_started
         aeroapi_alert_active = (
-            AEROAPI_ENABLED and border_active and not high_altitude_alert
+            aeroapi_enabled and border_active and not high_altitude_alert
         )
 
         alert_started = time.monotonic()
@@ -484,7 +505,7 @@ def main():
 
             if flight_num:
                 aeroapi_route = (
-                    None if high_altitude_alert or not AEROAPI_ENABLED
+                    None if high_altitude_alert or not aeroapi_enabled
                     else aeroapi_routes.get(flight_key(selected_plane))
                 )
                 if aeroapi_route is not None:
@@ -539,12 +560,12 @@ def main():
         iteration_seconds = time.monotonic() - iteration_started
         slow_component, slow_seconds = max(timings.items(), key=lambda item: item[1])
         if (
-            iteration_seconds > REFRESH_INTERVAL_SECONDS
+            iteration_seconds > refresh_interval_seconds
             or slow_seconds >= SLOW_OPERATION_LOG_THRESHOLD_SECONDS
         ):
             summary = (
                 f"Refresh overrun {iteration_seconds:.2f}s"
-                if iteration_seconds > REFRESH_INTERVAL_SECONDS
+                if iteration_seconds > refresh_interval_seconds
                 else (
                     f"Slow update: {slow_component} took {slow_seconds:.2f}s "
                     f"(loop {iteration_seconds:.2f}s)"
@@ -568,7 +589,7 @@ def main():
                 f"power GET {timings['power_post']:.2f}s, "
                 f"heartbeat GET {timings['heartbeat_post']:.2f}s)"
             )
-        tracker_state.wait(max(0, REFRESH_INTERVAL_SECONDS - iteration_seconds))
+        tracker_state.wait(max(0, refresh_interval_seconds - iteration_seconds))
 
 
 if __name__ == "__main__":

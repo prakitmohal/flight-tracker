@@ -103,6 +103,37 @@
           <button class="btn" id="btnFlip" disabled onclick="saveConfig({flip180:1})">Flipped 180&deg;</button>
         </div>
       </section>
+
+      <section class="card">
+        <div class="card-title">
+          <h2>AeroAPI lookups</h2>
+        </div>
+        <p class="card-desc">Enables AeroAPI route lookups for nearby aircraft.</p>
+        <div class="segmented" role="group" aria-label="AeroAPI">
+          <button class="btn" id="btnAeroOff" onclick="saveSetting('aeroapiEnabled', 0)">Off</button>
+          <button class="btn" id="btnAeroOn" onclick="saveSetting('aeroapiEnabled', 1)">On</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">
+          <h2>Refresh interval</h2>
+        </div>
+        <p class="card-desc">How often the tracker polls the ADS-B feeder, in seconds.</p>
+        <div class="setting-row">
+          <div class="slider-wrap">
+            <input type="range" id="refreshSlider" min="1" max="60" step="1" value="5"
+                   oninput="document.getElementById('refreshBadge').textContent=this.value+' s'"
+                   onchange="saveSetting('refreshIntervalSeconds', this.value)">
+          </div>
+          <input type="number" class="num-input" id="refreshInput" min="1" max="60" step="1" value="5"
+                 aria-label="Refresh interval in seconds"
+                 onchange="saveSetting('refreshIntervalSeconds', this.value)">
+        </div>
+        <div class="setting-meta">
+          <span id="refreshBadge">5 s</span>
+        </div>
+      </section>
     </div>
   </main>
 </div>
@@ -229,9 +260,41 @@ function resumeTracking(){
   fetch('/tracker/resume', {method:'POST'}).then(refresh);
 }
 
+let advancedDefaults = {aeroapiEnabled: false, refreshIntervalSeconds: 5};
+
+function applyAdvancedSettings(data){
+  const v = data.values;
+  advancedDefaults = data.defaults;
+  document.getElementById('btnAeroOff').className = 'btn' + (v.aeroapiEnabled ? '' : ' active-accent');
+  document.getElementById('btnAeroOn').className = 'btn' + (v.aeroapiEnabled ? ' active-accent' : '');
+  document.getElementById('refreshSlider').value = v.refreshIntervalSeconds;
+  document.getElementById('refreshInput').value = v.refreshIntervalSeconds;
+  document.getElementById('refreshBadge').textContent = v.refreshIntervalSeconds + ' s';
+}
+
+function loadAdvancedSettings(){
+  fetch('/settings').then(r => {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }).then(applyAdvancedSettings).catch(() => {});
+}
+
+function saveSetting(key, value){
+  fetch('/settings', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({[key]: value})
+  }).then(r => {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }).then(applyAdvancedSettings).catch(() => {});
+}
+
 loadConfig();
 refresh();
+loadAdvancedSettings();
 setInterval(refresh, 2000);
+setInterval(loadAdvancedSettings, 2000);
 </script>
 </body>
 </html>

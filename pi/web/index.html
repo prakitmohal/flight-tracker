@@ -163,6 +163,13 @@
                   onclick="resetSetting('highAltitudeFt')">Reset to default</button>
         </div>
       </section>
+      <section class="card">
+        <div class="card-title">
+          <h2>Per-Day Display & Chime Schedule</h2>
+        </div>
+        <p class="card-desc">Set display and chime quiet hours for each day (Sunday-Saturday). Times 24h. The chime only sounds while the display is scheduled ON; it is silent whenever the display is off.</p>
+        <div id="dayScheduleContainer"></div>
+      </section>
     </div>
   </main>
 </div>
@@ -286,6 +293,7 @@ function applySettings(data){
   document.getElementById('highAltReset').hidden = v.highAltitudeFt === settingDefaults.highAltitudeFt;
 
   showSettingsNotice('');
+  renderDaySchedule(data);
 }
 
 function loadSettings(){
@@ -299,18 +307,20 @@ function loadSettings(){
 
 function saveSetting(key, rawValue){
   const num = Number(rawValue);
-  if (!Number.isFinite(num)) {
-    showSettingsNotice('Please enter a valid number.');
-    return;
+  let body;
+  if (Number.isFinite(num) && rawValue !== '' && !rawValue.includes(':')) {
+    body = {[key]: num};
+  } else {
+    body = {[key]: rawValue};
   }
   fetch('/settings', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({[key]: num})
+    body: JSON.stringify(body)
   }).then(r => {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return r.json();
-  }).then(applySettings).catch(() => {
+  }).then(d => { applySettings(d); loadDaySchedule(); }).catch(() => {
     showSettingsNotice('Failed to save setting.');
   });
 }
@@ -330,7 +340,29 @@ fetch('/vol').then(r => {
   document.getElementById('volval').textContent = t + '%';
 }).catch(() => {});
 
+const DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+
+function renderDaySchedule(data){
+  const v = data.values;
+  const container = document.getElementById('dayScheduleContainer');
+  let html = '<table style="width:100%;border-collapse:collapse"><thead><tr><th>Day</th><th>Display Start</th><th>Display End</th><th>Chime Quiet Start</th><th>Chime Quiet End</th></tr></thead><tbody>';
+  for(let i=0;i<7;i++){
+    html += `<tr><td>${DAYS[i]}</td>` +
+      `<td><input type="time" value="${v['dispStart_'+i]}" onchange="saveSetting('dispStart_${i}', this.value)"></td>` +
+      `<td><input type="time" value="${v['dispEnd_'+i]}" onchange="saveSetting('dispEnd_${i}', this.value)"></td>` +
+      `<td><input type="time" value="${v['chimeQuietStart_'+i]}" onchange="saveSetting('chimeQuietStart_${i}', this.value)"></td>` +
+      `<td><input type="time" value="${v['chimeQuietEnd_'+i]}" onchange="saveSetting('chimeQuietEnd_${i}', this.value)"></td></tr>`;
+  }
+  html += '</tbody></table>';
+  container.innerHTML = html;
+}
+
+function loadDaySchedule(){
+  fetch('/settings').then(r => r.ok ? r.json() : null).then(d => { if(d) renderDaySchedule(d); }).catch(()=>{});
+}
+
 loadSettings();
+loadDaySchedule();
 refresh();
 setInterval(refresh, 2000);
 </script>

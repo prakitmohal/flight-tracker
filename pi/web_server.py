@@ -16,7 +16,23 @@ MAX_POST_BYTES = 64 * 1024
 DEFAULT_SETTINGS = {
     "alertDistanceNm": 1.5,
     "highAltitudeFt": 30000,
+    "aeroapiEnabled": False,
+    "refreshIntervalSeconds": 5,
 }
+
+DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+DEFAULT_DAY_TIMES = {}
+for _i in range(7):
+    DEFAULT_DAY_TIMES[f"dispStart_{_i}"] = "09:00"
+    DEFAULT_DAY_TIMES[f"dispEnd_{_i}"] = "21:00"
+    if 1 <= _i <= 5:
+        DEFAULT_DAY_TIMES[f"chimeQuietStart_{_i}"] = "09:00"
+        DEFAULT_DAY_TIMES[f"chimeQuietEnd_{_i}"] = "17:00"
+    else:
+        DEFAULT_DAY_TIMES[f"chimeQuietStart_{_i}"] = ""
+        DEFAULT_DAY_TIMES[f"chimeQuietEnd_{_i}"] = ""
+
+DEFAULT_SETTINGS.update(DEFAULT_DAY_TIMES)
 
 SETTINGS_PATH = Path(__file__).resolve().parent / "settings.json"
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -51,10 +67,55 @@ def _validate_high_altitude(value):
     return int(round(min(60000.0, max(0.0, num))))
 
 
+def _validate_aeroapi_enabled(value):
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    raise ValueError("aeroapiEnabled must be a boolean")
+
+
+def _validate_refresh_interval(value):
+    if isinstance(value, bool):
+        raise ValueError("refreshIntervalSeconds must be a number")
+    num = float(value)
+    if not math.isfinite(num):
+        raise ValueError("refreshIntervalSeconds must be finite")
+    return int(round(min(60.0, max(1.0, num))))
+
+
+def _validate_day_time(value, allow_empty=True):
+    if allow_empty and value is None:
+        return ""
+    if not isinstance(value, str):
+        raise ValueError("time must be a string")
+    value = value.strip()
+    if allow_empty and value == "":
+        return ""
+    parts = value.split(":")
+    if len(parts) != 2:
+        raise ValueError("time must be HH:MM")
+    try:
+        hh = int(parts[0])
+        mm = int(parts[1])
+    except ValueError:
+        raise ValueError("time must be HH:MM")
+    if hh < 0 or hh > 23 or mm < 0 or mm > 59:
+        raise ValueError("time out of range")
+    return f"{hh:02d}:{mm:02d}"
+
+
 SETTING_VALIDATORS = {
     "alertDistanceNm": _validate_alert_distance,
     "highAltitudeFt": _validate_high_altitude,
+    "aeroapiEnabled": _validate_aeroapi_enabled,
+    "refreshIntervalSeconds": _validate_refresh_interval,
 }
+for _i in range(7):
+    SETTING_VALIDATORS[f"dispStart_{_i}"] = _validate_day_time
+    SETTING_VALIDATORS[f"dispEnd_{_i}"] = _validate_day_time
+    SETTING_VALIDATORS[f"chimeQuietStart_{_i}"] = _validate_day_time
+    SETTING_VALIDATORS[f"chimeQuietEnd_{_i}"] = _validate_day_time
 
 
 class TrackerSettings:
