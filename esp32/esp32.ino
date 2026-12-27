@@ -58,6 +58,8 @@ MarqueeMask aircraftMarquee = {nullptr, 0, 0, 0, 0};
 bool marqueeActive = false;
 unsigned long lastMarqueeFrame = 0;
 
+// ---- Display ----
+
 void applyPower() {
   display->setBrightness8(isOn ? level : 0);
 }
@@ -98,6 +100,8 @@ void presentRegion(int x0, int y0, int w, int h) {
 void present() {
   presentRegion(0, 0, TOTAL_W, PANEL_H);
 }
+
+// ---- Marquees ----
 
 void clearMarquees() {
   free(airlineMarquee.bitmap);
@@ -184,6 +188,8 @@ void drawScreen() {
   present();
 }
 
+// ---- Persistent Storage ----
+
 void saveState() {
   prefs.begin("matrix", false);
   prefs.putUChar("mode", (uint8_t)mode);
@@ -209,6 +215,8 @@ void loadState() {
   prefs.end();
   if (mode == MODE_IMAGE && !hasImage) mode = MODE_BLANK;
 }
+
+// ---- HTTP Handlers ----
 
 void handleImage() {
   String hex = server.arg("plain");
@@ -542,6 +550,8 @@ void handleStatus() {
   s += "\"}";
   server.send(200, "application/json", s);
 }
+
+// ---- Setup & Loop ----
 
 void setup() {
   Serial.begin(115200);

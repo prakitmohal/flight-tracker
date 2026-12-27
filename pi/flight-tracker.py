@@ -1,4 +1,4 @@
-import os, requests, time, geopy.distance, argparse, base64, datetime, re, configparser, math, routes, aircraft_names, aeroapi, web_server
+import os, requests, time, geopy.distance, argparse, datetime, configparser, math, routes, aircraft_names, aeroapi, web_server
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from collections import namedtuple
 from functools import lru_cache
