@@ -5,9 +5,6 @@ You'll need a bunch of stuff
 - python3-geopy
 - python3-pil
 - git
-- fonts-dejavu-core
-
-Note: if you're running this on Windows download the font
 
 On first run, the tracker downloads the airline and route data, so the Pi also
 needs network access. If the download is unavailable, the tracker can still run
@@ -51,6 +48,11 @@ miles:
 ```bash
 python3 flight-tracker.py --all
 ```
+
+When the feeder provides groundspeed, it is shown in knots after the route.
+Adjust the six `*_X` column settings near the top of `flight-tracker.py` to
+reposition the flight number, distance, altitude, heading, route, and speed;
+`SPEED_X` is the speed field's left-alignment position.
 
 ## Display and chime hours
 

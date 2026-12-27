@@ -3,6 +3,7 @@ AIRCRAFT_NAMES_TO_STRIP = [
     "BOMBARDIER Regional Jet",
     "EMBRAER",
     "(long wing)",
+    "(short wing)"
     "BOEING",
     "AIRBUS ",
     "BOMBARDIER ",
@@ -33,6 +34,6 @@ def display_name(name):
             if cleaned:
                 upper_name = cleaned.upper()
             else:
-                return cleaned
+                return cleaned.upper()
 
-    return cleaned
+    return cleaned.upper()
