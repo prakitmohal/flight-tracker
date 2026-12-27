@@ -95,24 +95,45 @@
           <h2>Brightness</h2>
           <span class="value-badge" id="brval">60 / 255</span>
         </div>
-        <input type="range" min="5" max="255" value="60"
-               oninput="document.getElementById('brval').textContent=this.value+' / 255';fetch('/b?v='+this.value)">
+        <div class="setting-row">
+          <div class="slider-wrap">
+            <input type="range" id="brightness" min="5" max="255" step="1" value="60"
+                   oninput="syncBrightnessPreview(this.value)"
+                   onchange="setBrightness(this.value)">
+          </div>
+          <input type="number" class="num-input" id="brightnessInput" min="5" max="255" step="1" value="60"
+                 aria-label="Brightness 0-255"
+                 onchange="setBrightness(this.value)">
+        </div>
+        <div class="setting-meta">
+          <span id="brightnessDefault">Default: 60 / 255</span>
+          <button type="button" class="link-btn" id="brightnessReset" hidden
+                  onclick="resetBrightness()">Reset to default</button>
+        </div>
       </section>
 
       <section class="card">
         <div class="card-title">
           <h2>Chime</h2>
-          <span class="value-badge" id="volval">55%</span>
+          <span class="value-badge" id="volval">25%</span>
         </div>
         <div class="btn-group">
           <button class="btn btn-primary" onclick="send('chime')">Play chime</button>
         </div>
-        <div class="control-row">
+        <div class="setting-row">
           <div class="slider-wrap">
-            <input type="range" id="vol" min="0" max="100" value="55"
-                   oninput="document.getElementById('volval').textContent=this.value+'%'"
-                   onchange="fetch('/vol?v='+this.value)">
+            <input type="range" id="vol" min="0" max="100" step="1" value="25"
+                   oninput="syncVolumePreview(this.value)"
+                   onchange="setVolume(this.value)">
           </div>
+          <input type="number" class="num-input" id="volInput" min="0" max="100" step="1" value="25"
+                 aria-label="Chime volume 0-100"
+                 onchange="setVolume(this.value)">
+        </div>
+        <div class="setting-meta">
+          <span id="chimeDefault">Default: 25%</span>
+          <button type="button" class="link-btn" id="chimeReset" hidden
+                  onclick="resetChime()">Reset to default</button>
         </div>
       </section>
 
@@ -247,6 +268,7 @@ function resumeTracking(){
 }
 
 let settingDefaults = {alertDistanceNm: 1.5, highAltitudeFt: 30000};
+const boardDefaults = {brightness: 60, volume: 25};
 
 function fmtNm(v){
   return Number(v).toFixed(1) + ' nm';
@@ -274,6 +296,18 @@ function syncDistPreview(v){
 function syncAltPreview(v){
   document.getElementById('highAltInput').value = v;
   document.getElementById('altBadge').textContent = fmtFt(v);
+}
+
+function syncBrightnessPreview(v){
+  document.getElementById('brightnessInput').value = v;
+  document.getElementById('brval').textContent = v + ' / 255';
+  updateBrightnessReset();
+}
+
+function syncVolumePreview(v){
+  document.getElementById('volInput').value = v;
+  document.getElementById('volval').textContent = v + '%';
+  updateVolumeReset();
 }
 
 function applySettings(data){
@@ -307,8 +341,9 @@ function loadSettings(){
 
 function saveSetting(key, rawValue){
   const num = Number(rawValue);
+  const isTimeString = typeof rawValue === 'string' && rawValue.includes(':');
   let body;
-  if (Number.isFinite(num) && rawValue !== '' && !rawValue.includes(':')) {
+  if (Number.isFinite(num) && !isTimeString) {
     body = {[key]: num};
   } else {
     body = {[key]: rawValue};
@@ -329,6 +364,46 @@ function resetSetting(key){
   saveSetting(key, settingDefaults[key]);
 }
 
+function setBrightness(v){
+  const num = Number(v);
+  if (!Number.isFinite(num)) return;
+  document.getElementById('brightness').value = num;
+  document.getElementById('brval').textContent = num + ' / 255';
+  fetch('/b?v=' + num).catch(() => {});
+  updateBrightnessReset();
+}
+
+function setVolume(v){
+  const num = Number(v);
+  if (!Number.isFinite(num)) return;
+  document.getElementById('vol').value = num;
+  document.getElementById('volval').textContent = num + '%';
+  fetch('/vol?v=' + num).catch(() => {});
+  updateVolumeReset();
+}
+
+function updateBrightnessReset(){
+  document.getElementById('brightnessReset').hidden = Number(document.getElementById('brightness').value) === boardDefaults.brightness;
+}
+
+function updateVolumeReset(){
+  document.getElementById('chimeReset').hidden = Number(document.getElementById('vol').value) === boardDefaults.volume;
+}
+
+function resetBrightness(){
+  document.getElementById('brightness').value = boardDefaults.brightness;
+  document.getElementById('brval').textContent = boardDefaults.brightness + ' / 255';
+  fetch('/b?v=' + boardDefaults.brightness).catch(() => {});
+  updateBrightnessReset();
+}
+
+function resetChime(){
+  document.getElementById('vol').value = boardDefaults.volume;
+  document.getElementById('volval').textContent = boardDefaults.volume + '%';
+  fetch('/vol?v=' + boardDefaults.volume).catch(() => {});
+  updateVolumeReset();
+}
+
 function send(cmd){ fetch('/do?c=' + cmd).then(refresh); }
 
 // Show the saved volume when the page loads
@@ -338,6 +413,7 @@ fetch('/vol').then(r => {
 }).then(t => {
   document.getElementById('vol').value = t;
   document.getElementById('volval').textContent = t + '%';
+  updateVolumeReset();
 }).catch(() => {});
 
 const DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
@@ -364,6 +440,7 @@ function loadDaySchedule(){
 loadSettings();
 loadDaySchedule();
 refresh();
+updateBrightnessReset();
 setInterval(refresh, 2000);
 </script>
 </body>
