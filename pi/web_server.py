@@ -18,6 +18,7 @@ DEFAULT_SETTINGS = {
     "highAltitudeFt": 30000,
     "aeroapiEnabled": False,
     "refreshIntervalSeconds": 5,
+    "showAllFlights": True,
 }
 
 DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
@@ -75,6 +76,14 @@ def _validate_aeroapi_enabled(value):
     raise ValueError("aeroapiEnabled must be a boolean")
 
 
+def _validate_show_all_flights(value):
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    raise ValueError("showAllFlights must be a boolean")
+
+
 def _validate_refresh_interval(value):
     if isinstance(value, bool):
         raise ValueError("refreshIntervalSeconds must be a number")
@@ -109,6 +118,7 @@ SETTING_VALIDATORS = {
     "alertDistanceNm": _validate_alert_distance,
     "highAltitudeFt": _validate_high_altitude,
     "aeroapiEnabled": _validate_aeroapi_enabled,
+    "showAllFlights": _validate_show_all_flights,
     "refreshIntervalSeconds": _validate_refresh_interval,
 }
 for _i in range(7):

@@ -22,9 +22,9 @@ Run it by going
 
 When `flight-tracker.py` runs, it also serves the control page on port `8090`:
 
-- `http://<pi-ip>:8090/` — ON/OFF, brightness, chime, and volume
-- `http://<pi-ip>:8090/test` — color picker, 32x32 image uploader, and blank screen
-- `http://<pi-ip>:8090/advanced` — scroll speed and 180-degree display orientation (saved on the board)
+- `http://<pi-ip>:8090/` — ON/OFF, brightness, chime, alert radius, altitude cutoff, display mode, and display/chime schedule
+- `http://<pi-ip>:8090/test` — color picker, 32x32 image uploader, and blank screen. This is to test the matrix specifically
+- `http://<pi-ip>:8090/advanced` — scroll speed, display orientation, API lookups, Refresh interval
 
 Edit `pi/web/index.html`, `pi/web/test.html`, `pi/web/advanced.html`, or `pi/web/style.css` and refresh the browser—no ESP32 reflash needed. All API calls are proxied to `boardUrl` from `keys.ini`.
 
@@ -51,42 +51,6 @@ From the `pi` directory, send a blank frame to the matrix and exit:
 ```bash
 python3 flight-tracker.py --blank
 ```
-
-## Display the nearest aircraft
-
-By default, the board displays aircraft only when one is within 1.5 nautical miles.
-The red border and chime activate at the same distance.
-
-Use `--all` to always display the closest aircraft, regardless of distance. The
-red border and chime still activate only when an aircraft is within 1.5 nautical
-miles:
-
-```bash
-python3 flight-tracker.py --all
-```
-
-When the feeder provides groundspeed, it is shown in knots after the route.
-Adjust the six `*_X` column settings near the top of `flight-tracker.py` to
-reposition the flight number, distance, altitude, heading, route, and speed;
-`SPEED_X` is the speed field's left-alignment position.
-
-## Display and chime hours
-
-The tracker uses the Raspberry Pi's local time. By default, the matrix is on
-daily from 9:00 AM to 9:00 PM. On weekdays, the proximity border still displays,
-but the chime is muted from 9:00 AM to 5:00 PM. A plane that enters the alert
-range during quiet hours will not chime later just because quiet hours end.
-
-Adjust `DISPLAY_START_TIME`, `DISPLAY_END_TIME`, `WEEKDAY_CHIME_QUIET_START`,
-and `WEEKDAY_CHIME_QUIET_END` near the top of `flight-tracker.py` to change the
-schedule. Configure the Raspberry Pi's timezone for the desired local hours.
-Set `PRODUCTION_MODE = False` near the top to ignore both schedules during
-testing; this keeps the display and proximity chime enabled at all times. The
-one-off `--flight` display also observes the daily display window in production.
-
-Set `AEROAPI_ENABLED = False` near the top of `flight-tracker.py` to disable all
-AeroAPI lookups. Local standing-data route lookup remains available.
-
 ## Route airport-code overrides
 
 Add a `routeOverride.csv` file in the `pi` directory with `code,override`
@@ -111,5 +75,4 @@ mappings. It is a template, not loaded by the program; runtime lookups read
 - `logo_key`: optional logo filename stem, without the `.png` extension.
 
 The operator and brand fields resolve regional flights where carriers such as
-Republic and SkyWest operate flights for multiple airlines. Override and Logo Key are for when you get a bunch of planes that don't have IACO/IATA info. Blank fields are
-allowed when they are not needed.
+Republic and SkyWest operate flights for multiple airlines. Override and Logo Key are for when you get a bunch of planes that don't have IACO/IATA info. Blank fields are allowed when they are not needed.

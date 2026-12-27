@@ -144,7 +144,7 @@
           <h2>Alert Radius</h2>
           <span class="value-badge" id="distBadge">—</span>
         </div>
-        <p class="card-desc">Aircraft within this distance trigger the proximity border and chime (and display when not using <code>--all</code>).</p>
+        <p class="card-desc">Aircraft within this distance trigger the proximity border and chime.</p>
         <div class="setting-row">
           <div class="slider-wrap">
             <input type="range" id="alertDistSlider" min="0.5" max="15" step="0.1" value="1.5"
@@ -184,6 +184,23 @@
                   onclick="resetSetting('highAltitudeFt')">Reset to default</button>
         </div>
       </section>
+      <section class="card">
+        <div class="card-title">
+          <h2>Display Mode</h2>
+          <span class="value-badge" id="allFlightsBadge">—</span>
+        </div>
+        <p class="card-desc">On always shows the closest aircraft, even if it is far away. Off only shows aircraft within the alert radius (and leaves the screen blank otherwise).</p>
+        <div class="segmented" role="group" aria-label="Show all flights">
+          <button class="btn" id="btnAllOff" onclick="saveSetting('showAllFlights', 0)">Off</button>
+          <button class="btn" id="btnAllOn" onclick="saveSetting('showAllFlights', 1)">On</button>
+        </div>
+        <div class="setting-meta">
+          <span id="allFlightsDefault">Default: On</span>
+          <button type="button" class="link-btn" id="allFlightsReset" hidden
+                  onclick="resetSetting('showAllFlights')">Reset to default</button>
+        </div>
+      </section>
+
       <section class="card">
         <div class="card-title">
           <h2>Per-Day Display & Chime Schedule</h2>
@@ -267,7 +284,7 @@ function resumeTracking(){
   fetch('/tracker/resume', {method:'POST'}).then(refresh);
 }
 
-let settingDefaults = {alertDistanceNm: 1.5, highAltitudeFt: 30000};
+let settingDefaults = {alertDistanceNm: 1.5, highAltitudeFt: 30000, showAllFlights: true};
 const boardDefaults = {brightness: 60, volume: 25};
 
 function fmtNm(v){
@@ -325,6 +342,12 @@ function applySettings(data){
   document.getElementById('altBadge').textContent = fmtFt(v.highAltitudeFt);
   document.getElementById('highAltDefault').textContent = 'Default: ' + fmtFt(settingDefaults.highAltitudeFt);
   document.getElementById('highAltReset').hidden = v.highAltitudeFt === settingDefaults.highAltitudeFt;
+
+  document.getElementById('btnAllOff').className = 'btn' + (!v.showAllFlights ? ' active-accent' : '');
+  document.getElementById('btnAllOn').className = 'btn' + (v.showAllFlights ? ' active-accent' : '');
+  document.getElementById('allFlightsBadge').textContent = v.showAllFlights ? 'On' : 'Off';
+  document.getElementById('allFlightsDefault').textContent = 'Default: On';
+  document.getElementById('allFlightsReset').hidden = v.showAllFlights === settingDefaults.showAllFlights;
 
   showSettingsNotice('');
   renderDaySchedule(data);
