@@ -25,6 +25,7 @@ When `flight-tracker.py` runs, it also serves the control page on port `8090`:
 - `http://<pi-ip>:8090/` — ON/OFF, brightness, chime, alert radius, altitude cutoff, display mode, and display/chime schedule
 - `http://<pi-ip>:8090/test` — color picker, 32x32 image uploader, and blank screen. This is to test the matrix specifically
 - `http://<pi-ip>:8090/advanced` — scroll speed, display orientation, API lookups, Refresh interval
+- `http://<pi-ip>:8090/log-page` — everything the tracker prints to its console, live in the browser
 
 Edit `pi/web/index.html`, `pi/web/test.html`, `pi/web/advanced.html`, or `pi/web/style.css` and refresh the browser—no ESP32 reflash needed. All API calls are proxied to `boardUrl` from `keys.ini`.
 

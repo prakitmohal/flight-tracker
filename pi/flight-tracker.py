@@ -1,6 +1,7 @@
 import argparse
 import configparser
 import datetime
+import sys
 import time
 from collections import namedtuple
 
@@ -310,6 +311,7 @@ def main():
     display_power_active = None
     tracker_state = web_server.TrackerState()
     tracker_settings = web_server.TrackerSettings()
+    sys.stdout = web_server.Tee(web_server.log_sink, sys.stdout)
 
     try:
         web_server.start_in_background(

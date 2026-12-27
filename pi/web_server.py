@@ -1,7 +1,9 @@
 import argparse
 import configparser
+import io
 import json
 import math
+import sys
 import threading
 import urllib.error
 import urllib.parse
@@ -44,6 +46,8 @@ PAGE_ROUTES = {
     "/test.html": (WEB_DIR / "test.html", "text/html; charset=utf-8"),
     "/advanced": (WEB_DIR / "advanced.html", "text/html; charset=utf-8"),
     "/advanced.html": (WEB_DIR / "advanced.html", "text/html; charset=utf-8"),
+    "/log-page": (WEB_DIR / "log.html", "text/html; charset=utf-8"),
+    "/log.html": (WEB_DIR / "log.html", "text/html; charset=utf-8"),
     "/style.css": (WEB_DIR / "style.css", "text/css; charset=utf-8"),
 }
 GET_PROXY_PATHS = {"/status", "/do", "/color", "/b", "/vol", "/config"}
@@ -277,6 +281,54 @@ def pause_reason_for_request(method, path, query):
     return None
 
 
+class LogSink:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._buffer = io.StringIO()
+        self._offset = 0
+        self._max_chars = 1_000_000
+        self._terminal = None
+
+    def write(self, text):
+        if not text:
+            return
+        with self._lock:
+            self._buffer.write(text)
+            self._offset += len(text)
+            if self._offset > self._max_chars:
+                overflow = self._offset - self._max_chars
+                removed = self._buffer.read(overflow)
+                self._offset -= len(removed)
+
+    def flush(self):
+        if self._terminal is not None:
+            self._terminal.flush()
+
+    def snapshot(self):
+        with self._lock:
+            return self._buffer.getvalue()
+
+
+log_sink = LogSink()
+
+
+class Tee:
+    def __init__(self, sink, stream):
+        self.sink = sink
+        self._suppress = True
+
+    def write(self, data):
+        if not data:
+            return
+        self.sink.write(data)
+
+    def flush(self):
+        pass
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
+
 def make_handler(base_url, tracker_state=None, tracker_settings=None, verbose=False):
     settings = tracker_settings if tracker_settings is not None else TrackerSettings()
 
@@ -384,6 +436,10 @@ def make_handler(base_url, tracker_state=None, tracker_settings=None, verbose=Fa
                 self.send_json(200, settings.payload())
                 return
 
+            if path == "/log":
+                self.send_json(200, {"text": log_sink.snapshot()})
+                return
+
             if path in GET_PROXY_PATHS:
                 self.proxy("GET", path, timeout=5)
                 return
@@ -467,6 +523,7 @@ def main():
 
     url = args.board_url or load_board_url()
     base_url = board_base_url(url)
+    sys.stdout = Tee(log_sink, sys.stdout)
     server = ThreadingHTTPServer(
         (args.host, args.port),
         make_handler(
