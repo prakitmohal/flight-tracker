@@ -87,39 +87,60 @@
           <h2>Scroll Speed</h2>
           <span class="value-badge" id="speedval">—</span>
         </div>
-        <p class="card-desc">How fast long airline and aircraft names scroll across the display (Start at 20).</p>
+        <p class="card-desc">How fast long airline and aircraft names scroll across the display.</p>
         <input type="range" id="scrollSpeed" min="5" max="40" value="20" disabled
                oninput="document.getElementById('speedval').textContent=this.value+' px/s'"
                onchange="saveConfig({scrollSpeed:this.value})">
+        <div class="setting-meta">
+          <span id="scrollDefault">Default: 20 px/s</span>
+          <button type="button" class="link-btn" id="scrollReset" hidden
+                  onclick="resetScrollSpeed()">Reset to default</button>
+        </div>
       </section>
 
       <section class="card">
         <div class="card-title">
           <h2>Display Orientation</h2>
+          <span class="value-badge" id="orientationval">Normal</span>
         </div>
         <p class="card-desc">Flip the display 180&deg; to match how the cables and panel are mounted.</p>
         <div class="segmented" role="group" aria-label="Display orientation">
           <button class="btn" id="btnNormal" disabled onclick="saveConfig({flip180:0})">Normal</button>
           <button class="btn" id="btnFlip" disabled onclick="saveConfig({flip180:1})">Flipped 180&deg;</button>
         </div>
+        <div class="setting-meta">
+          <span id="orientationDefault">Default: Normal</span>
+          <button type="button" class="link-btn" id="orientationReset" hidden
+                  onclick="resetOrientation()">Reset to default</button>
+        </div>
       </section>
 
       <section class="card">
         <div class="card-title">
           <h2>AeroAPI lookups</h2>
+          <span class="value-badge" id="aeroval">Off</span>
         </div>
         <p class="card-desc">Enables AeroAPI route lookups for nearby aircraft.</p>
         <div class="segmented" role="group" aria-label="AeroAPI">
           <button class="btn" id="btnAeroOff" onclick="saveSetting('aeroapiEnabled', 0)">Off</button>
           <button class="btn" id="btnAeroOn" onclick="saveSetting('aeroapiEnabled', 1)">On</button>
         </div>
+        <div class="setting-meta">
+          <span id="aeroDefault">Default: Off</span>
+          <button type="button" class="link-btn" id="aeroReset" hidden
+                  onclick="resetAero()">Reset to default</button>
+        </div>
       </section>
 
       <section class="card">
         <div class="card-title">
           <h2>Refresh interval</h2>
+          <span class="value-badge" id="refreshBadge">5 s</span>
         </div>
         <p class="card-desc">How often the tracker polls the ADS-B feeder, in seconds.</p>
+        <div class="setting-meta">
+          <span>Setting a very short interval may not refresh faster if a poll is still in progress.</span>
+        </div>
         <div class="setting-row">
           <div class="slider-wrap">
             <input type="range" id="refreshSlider" min="1" max="60" step="1" value="5"
@@ -131,7 +152,9 @@
                  onchange="saveSetting('refreshIntervalSeconds', this.value)">
         </div>
         <div class="setting-meta">
-          <span id="refreshBadge">5 s</span>
+          <span id="refreshDefault">Default: 5 seconds</span>
+          <button type="button" class="link-btn" id="refreshReset" hidden
+                  onclick="resetRefresh()">Reset to default</button>
         </div>
       </section>
     </div>
@@ -180,11 +203,19 @@ function showNotice(text){
   }
 }
 
+let advancedDefaults = {aeroapiEnabled: false, refreshIntervalSeconds: 5};
+const boardDefaults = {scrollSpeed: 20, flip180: 0};
+
 function applyConfig(cfg){
   document.getElementById('scrollSpeed').value = cfg.scrollSpeed;
   document.getElementById('speedval').textContent = cfg.scrollSpeed + ' px/s';
   document.getElementById('btnNormal').className = 'btn' + (!cfg.flip180 ? ' active-accent' : '');
   document.getElementById('btnFlip').className = 'btn' + (cfg.flip180 ? ' active-accent' : '');
+  document.getElementById('orientationval').textContent = cfg.flip180 ? 'Flipped 180°' : 'Normal';
+  document.getElementById('scrollDefault').textContent = 'Default: ' + boardDefaults.scrollSpeed + ' px/s';
+  document.getElementById('scrollReset').hidden = cfg.scrollSpeed === boardDefaults.scrollSpeed;
+  document.getElementById('orientationDefault').textContent = 'Default: Normal';
+  document.getElementById('orientationReset').hidden = cfg.flip180 === boardDefaults.flip180;
   setControlsEnabled(true);
   showNotice('');
 }
@@ -210,8 +241,7 @@ function saveConfig(params){
   const qs = new URLSearchParams(params).toString();
   fetch('/config?' + qs).then(r => {
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    return r.json();
-  }).then(applyConfig).catch(() => {
+  }).then(() => loadConfig()).catch(() => {
     showNotice('Failed to save setting to the board.');
   });
 }
@@ -260,16 +290,19 @@ function resumeTracking(){
   fetch('/tracker/resume', {method:'POST'}).then(refresh);
 }
 
-let advancedDefaults = {aeroapiEnabled: false, refreshIntervalSeconds: 5};
-
 function applyAdvancedSettings(data){
   const v = data.values;
   advancedDefaults = data.defaults;
   document.getElementById('btnAeroOff').className = 'btn' + (v.aeroapiEnabled ? '' : ' active-accent');
   document.getElementById('btnAeroOn').className = 'btn' + (v.aeroapiEnabled ? ' active-accent' : '');
+  document.getElementById('aeroval').textContent = v.aeroapiEnabled ? 'On' : 'Off';
+  document.getElementById('aeroDefault').textContent = 'Default: Off';
+  document.getElementById('aeroReset').hidden = v.aeroapiEnabled === advancedDefaults.aeroapiEnabled;
   document.getElementById('refreshSlider').value = v.refreshIntervalSeconds;
   document.getElementById('refreshInput').value = v.refreshIntervalSeconds;
   document.getElementById('refreshBadge').textContent = v.refreshIntervalSeconds + ' s';
+  document.getElementById('refreshDefault').textContent = 'Default: ' + advancedDefaults.refreshIntervalSeconds + ' seconds';
+  document.getElementById('refreshReset').hidden = v.refreshIntervalSeconds === advancedDefaults.refreshIntervalSeconds;
 }
 
 function loadAdvancedSettings(){
@@ -280,14 +313,42 @@ function loadAdvancedSettings(){
 }
 
 function saveSetting(key, value){
+  const num = Number(value);
+  const isTimeString = typeof value === 'string' && value.includes(':');
+  let body;
+  if (Number.isFinite(num) && !isTimeString) {
+    body = {[key]: num};
+  } else {
+    body = {[key]: value};
+  }
   fetch('/settings', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({[key]: value})
+    body: JSON.stringify(body)
   }).then(r => {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return r.json();
-  }).then(applyAdvancedSettings).catch(() => {});
+  }).then(d => {
+    applyAdvancedSettings(d);
+  }).catch(err => {
+    showNotice('Failed to save setting: ' + (err.message || err));
+  });
+}
+
+function resetScrollSpeed(){
+  saveConfig({scrollSpeed: boardDefaults.scrollSpeed});
+}
+
+function resetOrientation(){
+  saveConfig({flip180: boardDefaults.flip180});
+}
+
+function resetAero(){
+  saveSetting('aeroapiEnabled', advancedDefaults.aeroapiEnabled ? 1 : 0);
+}
+
+function resetRefresh(){
+  saveSetting('refreshIntervalSeconds', advancedDefaults.refreshIntervalSeconds);
 }
 
 loadConfig();
