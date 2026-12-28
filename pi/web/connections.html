@@ -28,9 +28,25 @@
       <div class="notice-inline" id="configNotice" hidden></div>
 
 
+      <!-- ADSB Feeder IP Address -->
+      <section class="card">
+        <div class="card-title"><h2>ADSB Feeder IP Address</h2></div>
+        <p class="card-desc">IP address of the ADS-B feeder.</p>
+        <input type="text" placeholder="e.g. 192.168.1.10" disabled>
+        <span style="margin:0 8px;">:</span>
+        <input type="text" placeholder="Port (usually 8080)" disabled>
+      </section>
+      <!-- ESP32 IP Address -->
+      <section class="card">
+        <div class="card-title"><h2>ESP32 IP Address</h2></div>
+        <p class="card-desc">IP address of the ESP32 display board.</p>
+        <input type="text" placeholder="e.g. 192.168.1.50" disabled>
+      </section>
+
+      <!-- AeroAPI Lookups -->
       <section class="card">
         <div class="card-title">
-          <h2>AeroAPI lookups</h2>
+          <h2>AeroAPI Lookups</h2>
           <span class="value-badge" id="aeroval">Off</span>
         </div>
         <p class="card-desc">Enables AeroAPI route lookups for nearby aircraft.</p>
@@ -43,6 +59,25 @@
           <button type="button" class="link-btn" id="aeroReset" hidden
                   onclick="resetAero()">Reset to default</button>
         </div>
+      </section>
+
+      <!-- AeroAPI Key -->
+      <section class="card">
+        <div class="card-title"><h2>AeroAPI Key</h2></div>
+        <p class="card-desc">API key for AeroAPI lookups.</p>
+        <input type="text" placeholder="Enter AeroAPI key" disabled>
+      </section>
+      <!-- AeroAPI Quota -->
+      <section class="card">
+        <div class="card-title"><h2>AeroAPI Quota</h2></div>
+        <p class="card-desc">Configured AeroAPI quota threshold.</p>
+        <input type="text" placeholder="e.g. 1000" disabled>
+      </section>
+      <!-- AeroAPI Usage -->
+      <section class="card">
+        <div class="card-title"><h2>AeroAPI Usage</h2></div>
+        <p class="card-desc">Current AeroAPI usage (read-only).</p>
+        <input type="text" placeholder="0 / 1000" disabled>
       </section>
     </div>
   </main>
