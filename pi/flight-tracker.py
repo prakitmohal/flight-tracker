@@ -312,6 +312,7 @@ def main():
     tracking_was_active = False
     stopped_initialized = False
     stopped_announced = False
+    scheduled_paused_announced = False
     tracker_state = web_server.TrackerState()
     tracker_settings = web_server.TrackerSettings()
     tracker_settings.update({"trackingActive": False})
@@ -386,6 +387,25 @@ def main():
         if not tracking_was_active:
             print("Tracking started.")
             tracking_was_active = True
+
+        if current_settings["trackingActive"] and not display_scheduled:
+            if display_power_active:
+                try:
+                    board.blank_screen()
+                    board.set_display_power(False)
+                except requests.RequestException as e:
+                    print("Board display power update failed:", e)
+                display_power_active = False
+                displayed_flight_key = None
+                last_display_signature = None
+                alert_state = None
+            if not scheduled_paused_announced:
+                print("Outside scheduled display hours; pausing.")
+                scheduled_paused_announced = True
+            tracker_state.wait(max(0, refresh_interval_seconds))
+            continue
+
+        scheduled_paused_announced = False
 
         resumed = tracker_state.consume_resume()
         if resumed:
