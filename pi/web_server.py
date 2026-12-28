@@ -5,6 +5,7 @@ import json
 import math
 import sys
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -256,7 +257,12 @@ class TrackerState:
         if timeout <= 0:
             self._wake_event.clear()
             return
-        self._wake_event.wait(timeout)
+        deadline = time.monotonic() + timeout
+        while not self._wake_event.is_set():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            time.sleep(min(0.5, remaining))
         self._wake_event.clear()
 
 
