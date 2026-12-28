@@ -52,6 +52,7 @@ PAGE_ROUTES = {
     "/log-page": (WEB_DIR / "log.html", "text/html; charset=utf-8"),
     "/log.html": (WEB_DIR / "log.html", "text/html; charset=utf-8"),
     "/style.css": (WEB_DIR / "style.css", "text/css; charset=utf-8"),
+    "/nav.js": (WEB_DIR / "nav.js", "application/javascript"),
 }
 GET_PROXY_PATHS = {"/status", "/do", "/color", "/b", "/vol", "/config"}
 POST_PROXY_PATHS = {"/img"}
