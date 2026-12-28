@@ -25,28 +25,6 @@
         <button class="btn btn-primary" onclick="resumeTracking()">Resume tracking</button>
       </div>
 
-      <section class="card">
-        <div class="card-title">
-          <h2>Brightness</h2>
-          <span class="value-badge" id="brval">60 / 255</span>
-        </div>
-        <div class="setting-row">
-          <div class="slider-wrap">
-            <input type="range" id="brightness" min="5" max="255" step="1" value="60"
-                   oninput="syncBrightnessPreview(this.value)"
-                   onchange="setBrightness(this.value)">
-          </div>
-          <input type="number" class="num-input" id="brightnessInput" min="5" max="255" step="1" value="60"
-                 aria-label="Brightness 0-255"
-                 onchange="setBrightness(this.value)">
-        </div>
-        <div class="setting-meta">
-          <span id="brightnessDefault">Default: 60 / 255</span>
-          <button type="button" class="link-btn" id="brightnessReset" hidden
-                  onclick="resetBrightness()">Reset to default</button>
-        </div>
-      </section>
-
       <div class="notice-inline" id="settingsNotice" hidden></div>
 
       <section class="card">
@@ -92,22 +70,6 @@
           <span id="highAltDefault">Default: 30,000 ft</span>
           <button type="button" class="link-btn" id="highAltReset" hidden
                   onclick="resetSetting('highAltitudeFt')">Reset to default</button>
-        </div>
-      </section>
-      <section class="card">
-        <div class="card-title">
-          <h2>Display Mode</h2>
-          <span class="value-badge" id="allFlightsBadge">—</span>
-        </div>
-        <p class="card-desc">On always shows the closest aircraft, even if it is far away. Off only shows aircraft within the alert radius (and leaves the screen blank otherwise).</p>
-        <div class="segmented" role="group" aria-label="Show all flights">
-          <button class="btn" id="btnAllOff" onclick="saveSetting('showAllFlights', 0)">Off</button>
-          <button class="btn" id="btnAllOn" onclick="saveSetting('showAllFlights', 1)">On</button>
-        </div>
-        <div class="setting-meta">
-          <span id="allFlightsDefault">Default: On</span>
-          <button type="button" class="link-btn" id="allFlightsReset" hidden
-                  onclick="resetSetting('showAllFlights')">Reset to default</button>
         </div>
       </section>
     </div>
@@ -217,12 +179,6 @@ function applySettings(data){
   document.getElementById('altBadge').textContent = fmtFt(v.highAltitudeFt);
   document.getElementById('highAltDefault').textContent = 'Default: ' + fmtFt(settingDefaults.highAltitudeFt);
   document.getElementById('highAltReset').hidden = v.highAltitudeFt === settingDefaults.highAltitudeFt;
-
-  document.getElementById('btnAllOff').className = 'btn' + (!v.showAllFlights ? ' active-accent' : '');
-  document.getElementById('btnAllOn').className = 'btn' + (v.showAllFlights ? ' active-accent' : '');
-  document.getElementById('allFlightsBadge').textContent = v.showAllFlights ? 'On' : 'Off';
-  document.getElementById('allFlightsDefault').textContent = 'Default: On';
-  document.getElementById('allFlightsReset').hidden = v.showAllFlights === settingDefaults.showAllFlights;
 
    showSettingsNotice('');
   }
