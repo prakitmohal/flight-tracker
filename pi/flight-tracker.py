@@ -33,6 +33,7 @@ WEB_PORT = web_server.DEFAULT_PORT
 ############################################################
 
 FEEDER_DATA_PATH = "/data/aircraft.json"
+RECEIVER_DATA_PATH = "/data/receiver.json"
 BOARD_URL = "http://matrix-driver.local/frame"
 
 Plane = namedtuple("Plane", [
@@ -124,13 +125,24 @@ def load_config():
     key_config = configparser.ConfigParser()
     key_config.read("keys.ini")
     k = key_config["settings"]
-    return {
+    config = {
         "aeroapi_key": k.get("aeroApiKey", "").strip(),
         "aeroapi_quota": k.get("aeroApiQuota", "").strip(),
         "feeder_url": "http://" + k["localIp"] + FEEDER_DATA_PATH,
-        "my_coords": (float(k["lat"]), float(k["lon"])),
+        "location_url": "http://" + k["localIp"] + RECEIVER_DATA_PATH,
         "board_url": k.get("boardUrl", BOARD_URL).strip() or BOARD_URL,
     }
+    location_url = config["location_url"]
+    try:
+        response = requests.get(location_url, timeout=10)
+        response.raise_for_status()
+        receiver = response.json()
+        config["my_coords"] = (float(receiver["lat"]), float(receiver["lon"]))
+        print("Location is lat/lon:", config["my_coords"])
+        
+    except (requests.RequestException, KeyError, TypeError, ValueError) as e:
+        raise RuntimeError("Could not read receiver location from feeder") from e
+    return config
 
 
 def run_single_flight(callsign, board, feeder_session, feeder_url, my_coords, parser):
