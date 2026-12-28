@@ -52,16 +52,17 @@ From the `pi` directory, send a blank frame to the matrix and exit:
 ```bash
 python3 flight-tracker.py --blank
 ```
+
+## what should I put in the airline-logos folder
+
+Fill out that folder with airline logos using their 3 digit code (AAL.png) so that the right airline logo appears. There are a few ways to do this. You can mass download a bunch of logos here: https://github.com/Jxck-S/airline-logo-scraper . If a logo can't be found a generic one will appear.
+
 ## Route airport-code overrides
 
 Add a `routeOverride.csv` file in the `pi` directory with `code,override`
 columns to replace airport codes in displayed routes. For example,
 `JFK,NYC` displays `NYC` instead of `JFK`. Overrides apply to routes from both
 the local route data and AeroAPI.
-
-# what should I put in the airline-logos folder
-
-Fill out that folder with airline logos using their 3 digit code (AAL.png) so that the right airline logo appears. There are a few ways to do this. You can mass download a bunch of logos here: https://github.com/Jxck-S/airline-logo-scraper . If a logo can't be found a generic one will appear.
 
 ## Registration list
 
