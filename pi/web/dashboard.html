@@ -44,6 +44,7 @@
         <div class="btn-group">
           <button type="button" class="btn btn-primary" id="startBtn" onclick="setTracking(true)">Start tracking</button>
           <button type="button" class="btn" id="stopBtn" onclick="setTracking(false)">Stop tracking</button>
+          <button type="button" class="btn" style="background:#dc2626;border-color:#dc2626;color:#fff" onclick="endProgram()">End Program</button>
         </div>
       </section>
 
@@ -312,6 +313,11 @@ function loadDaySchedule(){
 }
 
 function send(cmd){ fetch('/do?c=' + cmd).then(refresh); }
+
+function endProgram(){
+  if (!confirm('End the program?')) return;
+  fetch('/shutdown', {method:'POST'}).finally(() => { window.location.reload(); });
+}
 
 refresh();
 loadDaySchedule();

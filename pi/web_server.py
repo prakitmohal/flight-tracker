@@ -3,6 +3,7 @@ import configparser
 import io
 import json
 import math
+import os
 import sys
 import threading
 import time
@@ -488,7 +489,10 @@ def make_handler(base_url, tracker_state=None, tracker_settings=None, verbose=Fa
                 self.send_json(200, response)
                 return
 
-            if path == "/tracker/resume":
+            if path == "/shutdown":
+                self.send_json(200, {"ok": True})
+                threading.Timer(0.1, lambda: os._exit(0)).start()
+                return
                 settings.update({"trackingActive": True})
                 if tracker_state is not None:
                     tracker_state.resume()

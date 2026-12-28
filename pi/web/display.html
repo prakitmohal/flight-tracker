@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flight Tracker - Display</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="layout">
+<aside class="sidebar" id="sidebar-container"></aside>
+
+  <main class="content">
+    <div class="container">
+      <header class="page-header">
+        <h1>Display</h1>
+        <p>Brightness and display mode.</p>
+      </header>
+
+      <section class="card">
+        <div class="card-title">
+          <h2>Brightness</h2>
+          <span class="value-badge" id="brval">60 / 255</span>
+        </div>
+        <div class="setting-row">
+          <div class="slider-wrap">
+            <input type="range" id="brightness" min="5" max="255" step="1" value="60"
+                   oninput="syncBrightnessPreview(this.value)"
+                   onchange="setBrightness(this.value)">
+          </div>
+          <input type="number" class="num-input" id="brightnessInput" min="5" max="255" step="1" value="60"
+                 aria-label="Brightness 0-255"
+                 onchange="setBrightness(this.value)">
+        </div>
+        <div class="setting-meta">
+          <span id="brightnessDefault">Default: 60 / 255</span>
+          <button type="button" class="link-btn" id="brightnessReset" hidden
+                  onclick="resetBrightness()">Reset to default</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">
+          <h2>Display Mode</h2>
+          <span class="value-badge" id="allFlightsBadge">—</span>
+        </div>
+        <p class="card-desc">On always shows the closest aircraft, even if it is far away. Off only shows aircraft within the alert radius (and leaves the screen blank otherwise).</p>
+        <div class="segmented" role="group" aria-label="Show all flights">
+          <button class="btn" id="btnAllOff" onclick="saveSetting('showAllFlights', 0)">Off</button>
+          <button class="btn" id="btnAllOn" onclick="saveSetting('showAllFlights', 1)">On</button>
+        </div>
+        <div class="setting-meta">
+          <span id="allFlightsDefault">Default: On</span>
+          <button type="button" class="link-btn" id="allFlightsReset" hidden
+                  onclick="resetSetting('showAllFlights')">Reset to default</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">
+          <h2>Refresh Interval</h2>
+          <span class="value-badge" id="refreshBadge">5 s</span>
+        </div>
+        <p class="card-desc">How often the tracker polls the ADS-B feeder, in seconds.</p>
+        <div class="setting-meta">
+          <span>Setting a very short interval may not refresh faster if a poll is still in progress.</span>
+        </div>
+        <div class="setting-row">
+          <div class="slider-wrap">
+            <input type="range" id="refreshSlider" min="1" max="60" step="1" value="5"
+                   oninput="document.getElementById('refreshBadge').textContent=this.value+' s'"
+                   onchange="saveSetting('refreshIntervalSeconds', this.value)">
+          </div>
+          <input type="number" class="num-input" id="refreshInput" min="1" max="60" step="1" value="5"
+                 aria-label="Refresh interval in seconds"
+                 onchange="saveSetting('refreshIntervalSeconds', this.value)">
+        </div>
+        <div class="setting-meta">
+          <span id="refreshDefault">Default: 5 seconds</span>
+          <button type="button" class="link-btn" id="refreshReset" hidden
+                  onclick="resetSetting('refreshIntervalSeconds')">Reset to default</button>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script src="/nav.js"></script>
+<script>
+const boardDefaults = {brightness: 60};
+let settingDefaults = {showAllFlights: true, refreshIntervalSeconds: 5};
+
+function syncBrightnessPreview(v){
+  document.getElementById('brightnessInput').value = v;
+  document.getElementById('brval').textContent = v + ' / 255';
+  updateBrightnessReset();
+}
+
+function setBrightness(v){
+  const num = Number(v);
+  if (!Number.isFinite(num)) return;
+  document.getElementById('brightness').value = num;
+  document.getElementById('brval').textContent = num + ' / 255';
+  fetch('/b?v=' + num).catch(() => {});
+  updateBrightnessReset();
+}
+
+function updateBrightnessReset(){
+  document.getElementById('brightnessReset').hidden = Number(document.getElementById('brightness').value) === boardDefaults.brightness;
+}
+
+function resetBrightness(){
+  document.getElementById('brightness').value = boardDefaults.brightness;
+  document.getElementById('brval').textContent = boardDefaults.brightness + ' / 255';
+  fetch('/b?v=' + boardDefaults.brightness).catch(() => {});
+  updateBrightnessReset();
+}
+
+function saveSetting(key, rawValue){
+  const num = Number(rawValue);
+  const isTimeString = typeof rawValue === 'string' && rawValue.includes(':');
+  let body;
+  if (Number.isFinite(num) && !isTimeString) {
+    body = {[key]: num};
+  } else {
+    body = {[key]: rawValue};
+  }
+  fetch('/settings', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)})
+     .then(r => r.ok ? r.json() : null).then(d => {
+      if(!d) return;
+      const v = d.values;
+      if (v.refreshIntervalSeconds !== undefined) {
+        document.getElementById('refreshSlider').value = v.refreshIntervalSeconds;
+        document.getElementById('refreshInput').value = v.refreshIntervalSeconds;
+        document.getElementById('refreshBadge').textContent = v.refreshIntervalSeconds + ' s';
+        document.getElementById('refreshReset').hidden = v.refreshIntervalSeconds === (d.defaults.refreshIntervalSeconds);
+      }
+      document.getElementById('btnAllOff').className = 'btn' + (!v.showAllFlights ? ' active-accent' : '');
+      document.getElementById('btnAllOn').className = 'btn' + (v.showAllFlights ? ' active-accent' : '');
+      document.getElementById('allFlightsBadge').textContent = v.showAllFlights ? 'On' : 'Off';
+      document.getElementById('allFlightsReset').hidden = v.showAllFlights === (d.defaults.showAllFlights);
+    }).catch(()=>{});
+}
+
+function resetSetting(key){
+  saveSetting(key, settingDefaults[key]);
+}
+
+// load settings for display mode only
+fetch('/settings').then(r => r.ok ? r.json() : null).then(d => {
+  if(!d) return;
+  settingDefaults = d.defaults;
+  const v = d.values;
+  document.getElementById('btnAllOff').className = 'btn' + (!v.showAllFlights ? ' active-accent' : '');
+  document.getElementById('btnAllOn').className = 'btn' + (v.showAllFlights ? ' active-accent' : '');
+  document.getElementById('allFlightsBadge').textContent = v.showAllFlights ? 'On' : 'Off';
+  document.getElementById('allFlightsDefault').textContent = 'Default: On';
+  document.getElementById('allFlightsReset').hidden = v.showAllFlights === settingDefaults.showAllFlights;
+  document.getElementById('refreshSlider').value = v.refreshIntervalSeconds;
+  document.getElementById('refreshInput').value = v.refreshIntervalSeconds;
+  document.getElementById('refreshBadge').textContent = v.refreshIntervalSeconds + ' s';
+  document.getElementById('refreshDefault').textContent = 'Default: ' + settingDefaults.refreshIntervalSeconds + ' seconds';
+  document.getElementById('refreshReset').hidden = v.refreshIntervalSeconds === settingDefaults.refreshIntervalSeconds;
+}).catch(() => {});
+
+updateBrightnessReset();
+</script>
+</body>
+</html>

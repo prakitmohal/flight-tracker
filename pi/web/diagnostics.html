@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flight Tracker - Diagnostics</title>
+<link rel="stylesheet" href="/style.css">
+
+<style>
+  #followBtn.active-accent,
+  #pauseBtn.active-accent {
+    background: #38bdf8;
+    border-color: #38bdf8;
+    color: #062133;
+  }
+</style>
+
+
+</head>
+<body>
+<div class="layout">
+<aside class="sidebar" id="sidebar-container"></aside>
+
+  <main class="content">
+    <div class="container">
+      <header class="page-header">
+        <h1>Diagnostics</h1>
+        <p>Send a solid color or 32&times;32 image directly to the LED panel. Console log streamed below.</p>
+      </header>
+
+      <div class="pause-banner" id="pauseBanner" hidden>
+        <div>
+          <div class="main">Tracking paused</div>
+          <div class="sub" id="pauseText">Live flight updates are paused.</div>
+        </div>
+        <button class="btn btn-primary" onclick="resumeTracking()">Resume tracking</button>
+      </div>
+
+      <section class="card">
+        <div class="card-title">
+          <h2>Solid Color</h2>
+          <span class="value-badge" id="hexval">#00ff00</span>
+        </div>
+        <p class="card-desc">Updates live on the display while dragging.</p>
+        <div class="color-row">
+          <input type="color" id="picker" value="#00ff00" aria-label="Pick panel color">
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">
+          <h2>Image Upload (32&times;32)</h2>
+        </div>
+        <p class="card-desc">Centered and scaled to fit a 32&times;32 canvas on black.</p>
+        <div class="upload-layout">
+          <div class="preview-box">
+            <canvas id="preview" width="32" height="32"></canvas>
+          </div>
+          <div class="upload-controls">
+            <input type="file" id="file" accept="image/*">
+            <div class="btn-group">
+              <button class="btn btn-primary" onclick="upload()">Upload</button>
+              <button class="btn" onclick="send('clear')">Blank screen</button>
+            </div>
+            <div id="status"></div>
+          </div>
+        </div>
+      </section>
+
+      <div class="log-toolbar">
+        <span class="log-status" id="logStatus">Loading...</span>
+        <div class="btn-group">
+          <button type="button" class="btn" id="followBtn" onclick="setFollow(true)">Follow</button>
+          <button type="button" class="btn" id="pauseBtn" onclick="setFollow(false)">Pause</button>
+          <button type="button" class="btn" onclick="clearLog()">Clear</button>
+          <button type="button" class="btn" onclick="downloadLog()">Download</button>
+        </div>
+      </div>
+
+      <div class="log-pane">
+        <pre id="logOut"></pre>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="/nav.js"></script>
+<script>
+const WHAT = {blank:'nothing drawn', color:'a solid color', image:'an image', flight:'flight info'};
+const PAUSE_WHY = {
+  image: 'Showing test image — live flight updates are paused.',
+  color: 'Showing solid color — live flight updates are paused.',
+  blank: 'Screen blanked from Diagnostics — live flight updates are paused.',
+  manual: 'Live flight updates are paused.'
+};
+
+function status(t){ document.getElementById('status').textContent = t; }
+
+function setConn(cls, label){
+  const pill = document.getElementById('connPill');
+  pill.className = 'conn-pill ' + cls;
+  document.getElementById('connText').textContent = label;
+}
+
+function updatePauseBanner(t){
+  const el = document.getElementById('pauseBanner');
+  if (t && t.paused) {
+    el.hidden = false;
+    document.getElementById('pauseText').textContent = PAUSE_WHY[t.reason] || PAUSE_WHY.manual;
+    return true;
+  }
+  el.hidden = true;
+  return false;
+}
+
+function refresh(){
+  const statusReq = fetch('/status').then(r => {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  });
+  const trackerReq = fetch('/tracker').then(r => r.ok ? r.json() : null).catch(() => null);
+  Promise.all([statusReq, trackerReq]).then(([s, t]) => {
+    const isPaused = updatePauseBanner(t);
+    if(!s.on){
+      setConn('st-off', 'Display off');
+    } else if(isPaused){
+      setConn('st-blank', 'Paused');
+    } else {
+      setConn('st-live', 'Live');
+    }
+  }).catch(() => {
+    setConn('', 'Offline');
+  });
+}
+
+function resumeTracking(){
+  fetch('/tracker/resume', {method:'POST'}).then(refresh);
+}
+
+function send(cmd){ fetch('/do?c=' + cmd).then(refresh); }
+
+let last = 0, timer = null;
+const picker = document.getElementById('picker');
+function sendColor(){
+  fetch('/color?hex=' + picker.value.substring(1)).then(refresh);
+}
+picker.addEventListener('input', () => {
+  document.getElementById('hexval').textContent = picker.value;
+  const now = Date.now();
+  if (now - last > 100) { last = now; sendColor(); }
+  else { clearTimeout(timer); timer = setTimeout(sendColor, 100); }
+});
+
+const previewCanvas = document.getElementById('preview');
+const previewCtx = previewCanvas.getContext('2d');
+previewCtx.fillStyle = '#000';
+previewCtx.fillRect(0, 0, 32, 32);
+
+function drawPreview(file){
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      previewCtx.fillStyle = '#000';
+      previewCtx.fillRect(0, 0, 32, 32);
+      const s = Math.min(32 / img.width, 32 / img.height);
+      const w = img.width * s, h = img.height * s;
+      previewCtx.drawImage(img, (32 - w) / 2, (32 - h) / 2, w, h);
+      URL.revokeObjectURL(objectUrl);
+      resolve();
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Could not load image'));
+    };
+    img.src = objectUrl;
+  });
+}
+
+document.getElementById('file').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  drawPreview(f).then(() => status('')).catch(() => status('Could not preview file'));
+});
+
+function upload(){
+  const f = document.getElementById('file').files[0];
+  if(!f){ status('Pick a file first'); return; }
+  drawPreview(f).then(() => {
+    const d = previewCtx.getImageData(0, 0, 32, 32).data;
+    let hex = '';
+    for(let i=0;i<d.length;i+=4){
+      const v = ((d[i]&0xF8)<<8) | ((d[i+1]&0xFC)<<3) | (d[i+2]>>3);
+      hex += v.toString(16).padStart(4,'0');
+    }
+    status('Uploading...');
+    fetch('/img', {method:'POST', body:hex})
+      .then(r => r.text().then(t => {
+        if (!r.ok) throw new Error(t || ('HTTP ' + r.status));
+        status(t);
+        refresh();
+      }))
+      .catch(() => status('Upload failed'));
+  }).catch(() => status('Could not load image'));
+}
+
+// Log streaming
+const lines = [];
+let follow = true;
+let loading = false;
+let lastLength = 0;
+
+function render() {
+  const out = document.getElementById('logOut');
+  if (!follow && lines.length) return;
+  const text = lines.join('');
+  if (out.textContent !== text) out.textContent = text;
+  const pane = out.parentElement;
+  if (follow) pane.scrollTop = pane.scrollHeight;
+}
+
+function setLogStatus(cls, text) {
+  const el = document.getElementById('logStatus');
+  el.className = 'log-status ' + cls;
+  el.textContent = text;
+}
+
+async function poll() {
+  if (loading) return;
+  loading = true;
+  try {
+    const r = await fetch('/log', {cache: 'no-store'});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    const text = data.text || '';
+    const newPart = text.slice(lastLength);
+    lastLength = text.length;
+    if (newPart) lines.push(newPart);
+    while (lines.length > 2000) lines.shift();
+    render();
+    setLogStatus('log-live', 'Live');
+  } catch (err) {
+    setLogStatus('log-off', "Can't reach the web server (" + (err.message || err) + ')');
+  } finally {
+    loading = false;
+  }
+}
+
+function setFollow(value) {
+  follow = value;
+  document.getElementById('followBtn').className = 'btn' + (value ? ' active-accent' : '');
+  document.getElementById('pauseBtn').className = 'btn' + (!value ? ' active-accent' : '');
+  render();
+}
+
+function clearLog() {
+  lines.length = 0;
+  render();
+}
+
+function downloadLog() {
+  const blob = new Blob([lines.join('\n') + '\n'], {type: 'text/plain'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'flight-tracker-log.txt';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+setFollow(true);
+poll();
+setInterval(poll, 1000);
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>
