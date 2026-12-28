@@ -17,6 +17,9 @@
         <p>Brightness and display mode.</p>
       </header>
 
+      <div class="notice-inline" id="configNotice" hidden></div>
+
+      <!-- BRIGHTNESS START -->
       <section class="card">
         <div class="card-title">
           <h2>Brightness</h2>
@@ -39,6 +42,55 @@
         </div>
       </section>
 
+      <!-- BRIGHTNESS END -->
+
+      <!-- SCROLL SPEED START -->
+      <section class="card">
+        <div class="card-title">
+          <h2>Scroll Speed</h2>
+          <span class="value-badge" id="speedval">—</span>
+        </div>
+        <p class="card-desc">How fast long airline and aircraft names scroll across the display.</p>
+        <input type="range" id="scrollSpeed" min="5" max="40" value="20" disabled
+               oninput="document.getElementById('speedval').textContent=this.value+' px/s'"
+               onchange="saveConfig({scrollSpeed:this.value})">
+        <div class="setting-meta">
+          <span id="scrollDefault">Default: 20 px/s</span>
+          <button type="button" class="link-btn" id="scrollReset" hidden
+                  onclick="resetScrollSpeed()">Reset to default</button>
+        </div>
+      </section>
+      <!-- SCROLL SPEED END -->
+
+      <!-- REFRESH INTERVAL START -->
+      <section class="card">
+        <div class="card-title">
+          <h2>Refresh Interval</h2>
+          <span class="value-badge" id="refreshBadge">5 s</span>
+        </div>
+        <p class="card-desc">How often the tracker polls the ADS-B feeder, in seconds.</p>
+        <div class="setting-meta">
+          <span>Setting a very short interval may not refresh faster if a poll is still in progress.</span>
+        </div>
+        <div class="setting-row">
+          <div class="slider-wrap">
+            <input type="range" id="refreshSlider" min="1" max="60" step="1" value="5"
+                   oninput="document.getElementById('refreshBadge').textContent=this.value+' s'"
+                   onchange="saveSetting('refreshIntervalSeconds', this.value)">
+          </div>
+          <input type="number" class="num-input" id="refreshInput" min="1" max="60" step="1" value="5"
+                 aria-label="Refresh interval in seconds"
+                 onchange="saveSetting('refreshIntervalSeconds', this.value)">
+        </div>
+        <div class="setting-meta">
+          <span id="refreshDefault">Default: 5 seconds</span>
+          <button type="button" class="link-btn" id="refreshReset" hidden
+                  onclick="resetSetting('refreshIntervalSeconds')">Reset to default</button>
+        </div>
+      </section>
+      <!-- REFRESH INTERVAL END -->
+
+      <!-- DISPLAY MODE START -->
       <section class="card">
         <div class="card-title">
           <h2>Display Mode</h2>
@@ -102,38 +154,87 @@
         </div>
       </section>
 
+      <!-- DISPLAY MODE END -->
+
+
+    
+      <!-- DISPLAY ORIENTATION START -->
       <section class="card">
         <div class="card-title">
-          <h2>Refresh Interval</h2>
-          <span class="value-badge" id="refreshBadge">5 s</span>
+          <h2>Display Orientation</h2>
+          <span class="value-badge" id="orientationval">Normal</span>
         </div>
-        <p class="card-desc">How often the tracker polls the ADS-B feeder, in seconds.</p>
-        <div class="setting-meta">
-          <span>Setting a very short interval may not refresh faster if a poll is still in progress.</span>
-        </div>
-        <div class="setting-row">
-          <div class="slider-wrap">
-            <input type="range" id="refreshSlider" min="1" max="60" step="1" value="5"
-                   oninput="document.getElementById('refreshBadge').textContent=this.value+' s'"
-                   onchange="saveSetting('refreshIntervalSeconds', this.value)">
-          </div>
-          <input type="number" class="num-input" id="refreshInput" min="1" max="60" step="1" value="5"
-                 aria-label="Refresh interval in seconds"
-                 onchange="saveSetting('refreshIntervalSeconds', this.value)">
+        <p class="card-desc">Flip the display 180&deg; to match how the cables and panel are mounted.</p>
+        <div class="segmented" role="group" aria-label="Display orientation">
+          <button class="btn" id="btnNormal" disabled onclick="saveConfig({flip180:0})">Normal</button>
+          <button class="btn" id="btnFlip" disabled onclick="saveConfig({flip180:1})">Flipped 180&deg;</button>
         </div>
         <div class="setting-meta">
-          <span id="refreshDefault">Default: 5 seconds</span>
-          <button type="button" class="link-btn" id="refreshReset" hidden
-                  onclick="resetSetting('refreshIntervalSeconds')">Reset to default</button>
+          <span id="orientationDefault">Default: Normal</span>
+          <button type="button" class="link-btn" id="orientationReset" hidden
+                  onclick="resetOrientation()">Reset to default</button>
         </div>
       </section>
+      <!-- DISPLAY ORIENTATION END -->
     </div>
-  </main>
 </div>
 
 <script src="/nav.js"></script>
 <script>
-const boardDefaults = {brightness: 60};
+// Brightness + display mode + refresh + alert/high-alt settings for the LED board
+const boardDefaults = {brightness: 60, scrollSpeed: 20, flip180: 0};
+
+function setControlsEnabled(enabled){
+  document.getElementById('scrollSpeed').disabled = !enabled;
+  document.getElementById('btnNormal').disabled = !enabled;
+  document.getElementById('btnFlip').disabled = !enabled;
+}
+function showNotice(text){
+  const el = document.getElementById('configNotice');
+  if (text) { el.textContent = text; el.hidden = false; } else { el.hidden = true; }
+}
+function applyConfig(cfg){
+  document.getElementById('scrollSpeed').value = cfg.scrollSpeed;
+  document.getElementById('speedval').textContent = cfg.scrollSpeed + ' px/s';
+  document.getElementById('btnNormal').className = 'btn' + (!cfg.flip180 ? ' active-accent' : '');
+  document.getElementById('btnFlip').className = 'btn' + (cfg.flip180 ? ' active-accent' : '');
+  document.getElementById('orientationval').textContent = cfg.flip180 ? 'Flipped 180°' : 'Normal';
+  document.getElementById('orientationDefault').textContent = 'Default: Normal';
+  document.getElementById('orientationReset').hidden = cfg.flip180 === boardDefaults.flip180;
+  document.getElementById('scrollDefault').textContent = 'Default: ' + boardDefaults.scrollSpeed + ' px/s';
+  document.getElementById('scrollReset').hidden = cfg.scrollSpeed === boardDefaults.scrollSpeed;
+  setControlsEnabled(true);
+  showNotice('');
+}
+function resetScrollSpeed(){
+  saveConfig({scrollSpeed: boardDefaults.scrollSpeed});
+}
+function resetOrientation(){
+  saveConfig({flip180: boardDefaults.flip180});
+}
+
+function loadConfig(){
+  fetch('/config').then(r => {
+    if (r.status === 404) throw new Error('unsupported');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }).then(applyConfig).catch(err => {
+    setControlsEnabled(false);
+    if (err.message === 'unsupported') showNotice('Reflash matrix-driver once to enable Scroll Speed.');
+    else showNotice("Can't load settings from the board right now.");
+  });
+}
+function saveConfig(params){
+  const qs = new URLSearchParams(params).toString();
+  fetch('/config?' + qs).then(r => {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+  }).then(() => loadConfig()).catch(() => {
+    showNotice('Failed to save setting to the board.');
+  });
+}
+function resetScrollSpeed(){
+  saveConfig({scrollSpeed: boardDefaults.scrollSpeed});
+}
 function fmtNm(v){ return (v >= 10 ? v.toFixed(0) : v.toFixed(1)) + ' nm'; }
 function fmtFt(v){ return Number(v).toLocaleString() + ' ft'; }
 
@@ -246,7 +347,9 @@ fetch('/settings').then(r => r.ok ? r.json() : null).then(d => {
   document.getElementById('refreshReset').hidden = v.refreshIntervalSeconds === settingDefaults.refreshIntervalSeconds;
 }).catch(() => {});
 
+loadConfig();
 updateBrightnessReset();
 </script>
 </body>
 </html>
+

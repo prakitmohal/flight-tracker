@@ -27,38 +27,6 @@
 
       <div class="notice-inline" id="configNotice" hidden></div>
 
-      <section class="card">
-        <div class="card-title">
-          <h2>Scroll Speed</h2>
-          <span class="value-badge" id="speedval">—</span>
-        </div>
-        <p class="card-desc">How fast long airline and aircraft names scroll across the display.</p>
-        <input type="range" id="scrollSpeed" min="5" max="40" value="20" disabled
-               oninput="document.getElementById('speedval').textContent=this.value+' px/s'"
-               onchange="saveConfig({scrollSpeed:this.value})">
-        <div class="setting-meta">
-          <span id="scrollDefault">Default: 20 px/s</span>
-          <button type="button" class="link-btn" id="scrollReset" hidden
-                  onclick="resetScrollSpeed()">Reset to default</button>
-        </div>
-      </section>
-
-      <section class="card">
-        <div class="card-title">
-          <h2>Display Orientation</h2>
-          <span class="value-badge" id="orientationval">Normal</span>
-        </div>
-        <p class="card-desc">Flip the display 180&deg; to match how the cables and panel are mounted.</p>
-        <div class="segmented" role="group" aria-label="Display orientation">
-          <button class="btn" id="btnNormal" disabled onclick="saveConfig({flip180:0})">Normal</button>
-          <button class="btn" id="btnFlip" disabled onclick="saveConfig({flip180:1})">Flipped 180&deg;</button>
-        </div>
-        <div class="setting-meta">
-          <span id="orientationDefault">Default: Normal</span>
-          <button type="button" class="link-btn" id="orientationReset" hidden
-                  onclick="resetOrientation()">Reset to default</button>
-        </div>
-      </section>
 
       <section class="card">
         <div class="card-title">
