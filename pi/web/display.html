@@ -58,6 +58,52 @@
 
       <section class="card">
         <div class="card-title">
+          <h2>Alert Radius</h2>
+          <span class="value-badge" id="distBadge">—</span>
+        </div>
+        <p class="card-desc">Aircraft within this distance trigger the proximity border and chime.</p>
+        <div class="setting-row">
+          <div class="slider-wrap">
+            <input type="range" id="alertDistSlider" min="0.5" max="15" step="0.1" value="1.5"
+                   oninput="syncDistPreview(this.value)"
+                   onchange="saveSetting('alertDistanceNm', this.value)">
+          </div>
+          <input type="number" class="num-input" id="alertDistInput" min="0.1" max="50" step="0.1" value="1.5"
+                 aria-label="Alert radius in nautical miles"
+                 onchange="saveSetting('alertDistanceNm', this.value)">
+        </div>
+        <div class="setting-meta">
+          <span id="alertDistDefault">Default: 1.5 nm</span>
+          <button type="button" class="link-btn" id="alertDistReset" hidden
+                  onclick="resetSetting('alertDistanceNm')">Reset to default</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">
+          <h2>High-Altitude Cutoff</h2>
+          <span class="value-badge" id="altBadge">—</span>
+        </div>
+        <p class="card-desc">Aircraft at or above this altitude show a yellow border with no chime.</p>
+        <div class="setting-row">
+          <div class="slider-wrap">
+            <input type="range" id="highAltSlider" min="0" max="45000" step="500" value="30000"
+                   oninput="syncAltPreview(this.value)"
+                   onchange="saveSetting('highAltitudeFt', this.value)">
+          </div>
+          <input type="number" class="num-input" id="highAltInput" min="0" max="60000" step="100" value="30000"
+                 aria-label="High-altitude cutoff in feet"
+                 onchange="saveSetting('highAltitudeFt', this.value)">
+        </div>
+        <div class="setting-meta">
+          <span id="highAltDefault">Default: 30,000 ft</span>
+          <button type="button" class="link-btn" id="highAltReset" hidden
+                  onclick="resetSetting('highAltitudeFt')">Reset to default</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">
           <h2>Refresh Interval</h2>
           <span class="value-badge" id="refreshBadge">5 s</span>
         </div>
@@ -88,7 +134,21 @@
 <script src="/nav.js"></script>
 <script>
 const boardDefaults = {brightness: 60};
-let settingDefaults = {showAllFlights: true, refreshIntervalSeconds: 5};
+function fmtNm(v){ return (v >= 10 ? v.toFixed(0) : v.toFixed(1)) + ' nm'; }
+function fmtFt(v){ return Number(v).toLocaleString() + ' ft'; }
+
+function syncDistPreview(v){
+  document.getElementById('alertDistInput').value = v;
+  document.getElementById('distBadge').textContent = fmtNm(Number(v));
+  document.getElementById('alertDistReset').hidden = Number(v) === settingDefaults.alertDistanceNm;
+}
+function syncAltPreview(v){
+  document.getElementById('highAltInput').value = v;
+  document.getElementById('altBadge').textContent = fmtFt(Number(v));
+  document.getElementById('highAltReset').hidden = Number(v) === settingDefaults.highAltitudeFt;
+}
+
+let settingDefaults = {showAllFlights: true, refreshIntervalSeconds: 5, alertDistanceNm: 1.5, highAltitudeFt: 30000};
 
 function syncBrightnessPreview(v){
   document.getElementById('brightnessInput').value = v;
@@ -111,6 +171,7 @@ function updateBrightnessReset(){
 
 function resetBrightness(){
   document.getElementById('brightness').value = boardDefaults.brightness;
+  document.getElementById('brightnessInput').value = boardDefaults.brightness;
   document.getElementById('brval').textContent = boardDefaults.brightness + ' / 255';
   fetch('/b?v=' + boardDefaults.brightness).catch(() => {});
   updateBrightnessReset();
@@ -129,8 +190,20 @@ function saveSetting(key, rawValue){
      .then(r => r.ok ? r.json() : null).then(d => {
       if(!d) return;
       const v = d.values;
-      if (v.refreshIntervalSeconds !== undefined) {
-        document.getElementById('refreshSlider').value = v.refreshIntervalSeconds;
+      if (v.alertDistanceNm !== undefined) {
+        document.getElementById('alertDistSlider').value = Math.min(15, Math.max(0.5, v.alertDistanceNm));
+        document.getElementById('alertDistInput').value = v.alertDistanceNm;
+        document.getElementById('distBadge').textContent = fmtNm(v.alertDistanceNm);
+        document.getElementById('alertDistReset').hidden = v.alertDistanceNm === (d.defaults.alertDistanceNm);
+      }
+      if (v.highAltitudeFt !== undefined) {
+        document.getElementById('highAltSlider').value = Math.min(45000, Math.max(0, v.highAltitudeFt));
+        document.getElementById('highAltInput').value = v.highAltitudeFt;
+        document.getElementById('altBadge').textContent = fmtFt(v.highAltitudeFt);
+        document.getElementById('highAltReset').hidden = v.highAltitudeFt === (d.defaults.highAltitudeFt);
+      }
+       if (v.refreshIntervalSeconds !== undefined) {
+         document.getElementById('refreshSlider').value = v.refreshIntervalSeconds;
         document.getElementById('refreshInput').value = v.refreshIntervalSeconds;
         document.getElementById('refreshBadge').textContent = v.refreshIntervalSeconds + ' s';
         document.getElementById('refreshReset').hidden = v.refreshIntervalSeconds === (d.defaults.refreshIntervalSeconds);
@@ -156,6 +229,16 @@ fetch('/settings').then(r => r.ok ? r.json() : null).then(d => {
   document.getElementById('allFlightsBadge').textContent = v.showAllFlights ? 'On' : 'Off';
   document.getElementById('allFlightsDefault').textContent = 'Default: On';
   document.getElementById('allFlightsReset').hidden = v.showAllFlights === settingDefaults.showAllFlights;
+  document.getElementById('alertDistSlider').value = Math.min(15, Math.max(0.5, v.alertDistanceNm));
+  document.getElementById('alertDistInput').value = v.alertDistanceNm;
+  document.getElementById('distBadge').textContent = fmtNm(v.alertDistanceNm);
+  document.getElementById('alertDistDefault').textContent = 'Default: ' + fmtNm(settingDefaults.alertDistanceNm);
+  document.getElementById('alertDistReset').hidden = v.alertDistanceNm === settingDefaults.alertDistanceNm;
+  document.getElementById('highAltSlider').value = Math.min(45000, Math.max(0, v.highAltitudeFt));
+  document.getElementById('highAltInput').value = v.highAltitudeFt;
+  document.getElementById('altBadge').textContent = fmtFt(v.highAltitudeFt);
+  document.getElementById('highAltDefault').textContent = 'Default: ' + fmtFt(settingDefaults.highAltitudeFt);
+  document.getElementById('highAltReset').hidden = v.highAltitudeFt === settingDefaults.highAltitudeFt;
   document.getElementById('refreshSlider').value = v.refreshIntervalSeconds;
   document.getElementById('refreshInput').value = v.refreshIntervalSeconds;
   document.getElementById('refreshBadge').textContent = v.refreshIntervalSeconds + ' s';

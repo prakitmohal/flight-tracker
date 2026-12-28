@@ -43,8 +43,8 @@ DEFAULT_SETTINGS.update(DEFAULT_DAY_TIMES)
 SETTINGS_PATH = Path(__file__).resolve().parent / "settings.json"
 WEB_DIR = Path(__file__).resolve().parent / "web"
 PAGE_ROUTES = {
-    "/": (WEB_DIR / "index.html", "text/html; charset=utf-8"),
-    "/index.html": (WEB_DIR / "index.html", "text/html; charset=utf-8"),
+    "/": (WEB_DIR / "dashboard.html", "text/html; charset=utf-8"),
+    "/index.html": (WEB_DIR / "dashboard.html", "text/html; charset=utf-8"),
     "/advanced": (WEB_DIR / "advanced.html", "text/html; charset=utf-8"),
     "/advanced.html": (WEB_DIR / "advanced.html", "text/html; charset=utf-8"),
     "/dashboard": (WEB_DIR / "dashboard.html", "text/html; charset=utf-8"),
