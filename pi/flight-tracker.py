@@ -327,7 +327,10 @@ def main():
     scheduled_paused_announced = False
     tracker_state = web_server.TrackerState()
     tracker_settings = web_server.TrackerSettings()
-    tracker_settings.update({"trackingActive": False})
+    autostart = tracker_settings.get().get("trackingAutostart", True)
+    tracker_settings.update({"trackingActive": autostart})
+    if autostart:
+        tracker_state.wake()
     sys.stdout = web_server.Tee(web_server.log_sink, sys.stdout)
 
     try:

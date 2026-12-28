@@ -50,6 +50,23 @@
 
       <section class="card">
         <div class="card-title">
+          <h2>Tracking Autostart</h2>
+          <span class="value-badge" id="autostartBadge">—</span>
+        </div>
+        <p class="card-desc">Start tracking automatically when the script launches.</p>
+        <div class="segmented" role="group" aria-label="Tracking autostart">
+          <button class="btn" id="btnAutostartOff" onclick="saveSetting('trackingAutostart', false)">Off</button>
+          <button class="btn" id="btnAutostartOn" onclick="saveSetting('trackingAutostart', true)">On</button>
+        </div>
+        <div class="setting-meta">
+          <span id="autostartDefault">Default: On</span>
+          <button type="button" class="link-btn" id="autostartReset" hidden
+                  onclick="resetSetting('trackingAutostart')">Reset to default</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">
           <h2>Chime</h2>
           <span class="value-badge" id="volval">25%</span>
         </div>
@@ -152,6 +169,8 @@ async function refresh(){
     setConn('', 'Offline');
     return;
   }
+
+  applyAutostartUI(data.values, data.defaults);
 
   const tracking = !!t.trackingActive;
   const paused = updatePauseBanner(t);
@@ -295,21 +314,46 @@ function renderDaySchedule(data){
   container.innerHTML = html;
 }
 
-function saveSetting(key, rawValue){
-  const num = Number(rawValue);
-  const isTimeString = typeof rawValue === 'string' && rawValue.includes(':');
-  let body;
-  if (Number.isFinite(num) && !isTimeString) {
-    body = {[key]: num};
-  } else {
-    body = {[key]: rawValue};
+let settingDefaults = {trackingAutostart: true};
+
+function applyAutostartUI(values, defaults){
+  if (defaults && defaults.trackingAutostart !== undefined) {
+    settingDefaults.trackingAutostart = defaults.trackingAutostart;
   }
-  fetch('/settings', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)})
-    .then(r => r.ok ? r.json() : null).then(d => { if(d) renderDaySchedule(d); }).catch(()=>{});
+  if (!values || values.trackingAutostart === undefined) return;
+  const on = !!values.trackingAutostart;
+  document.getElementById('btnAutostartOff').className = 'btn' + (!on ? ' active-accent' : '');
+  document.getElementById('btnAutostartOn').className = 'btn' + (on ? ' active-accent' : '');
+  document.getElementById('autostartBadge').textContent = on ? 'On' : 'Off';
+  document.getElementById('autostartDefault').textContent = 'Default: ' + (settingDefaults.trackingAutostart ? 'On' : 'Off');
+  document.getElementById('autostartReset').hidden = on === !!settingDefaults.trackingAutostart;
+}
+
+function saveSetting(key, rawValue){
+  let value = rawValue;
+  if (typeof rawValue === 'boolean') {
+    value = rawValue;
+  } else {
+    const num = Number(rawValue);
+    const isTimeString = typeof rawValue === 'string' && rawValue.includes(':');
+    if (Number.isFinite(num) && !isTimeString) value = num;
+  }
+  fetch('/settings', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({[key]: value})})
+    .then(r => r.ok ? r.json() : null).then(d => {
+      if(!d) return;
+      renderDaySchedule(d);
+      applyAutostartUI(d.values, d.defaults);
+    }).catch(()=>{});
+}
+
+function resetSetting(key){
+  saveSetting(key, settingDefaults[key]);
 }
 
 function loadDaySchedule(){
-  fetch('/settings').then(r => r.ok ? r.json() : null).then(d => { if(d) renderDaySchedule(d); }).catch(()=>{});
+  fetch('/settings').then(r => r.ok ? r.json() : null).then(d => {
+    if(d) { renderDaySchedule(d); applyAutostartUI(d.values, d.defaults); }
+  }).catch(()=>{});
 }
 
 function send(cmd){ fetch('/do?c=' + cmd).then(refresh); }

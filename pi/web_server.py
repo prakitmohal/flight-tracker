@@ -22,6 +22,7 @@ DEFAULT_SETTINGS = {
     "highAltitudeFt": 20000,
     "aeroapiEnabled": False,
     "trackingActive": False,
+    "trackingAutostart": True,
     "refreshIntervalSeconds": 2,
     "showAllFlights": True,
 }
@@ -99,6 +100,10 @@ def _validate_tracking_active(value):
     return _validate_bool(value, "trackingActive")
 
 
+def _validate_tracking_autostart(value):
+    return _validate_bool(value, "trackingAutostart")
+
+
 def _validate_refresh_interval(value):
     if isinstance(value, bool):
         raise ValueError("refreshIntervalSeconds must be a number")
@@ -134,6 +139,7 @@ SETTING_VALIDATORS = {
     "highAltitudeFt": _validate_high_altitude,
     "aeroapiEnabled": _validate_aeroapi_enabled,
     "trackingActive": _validate_tracking_active,
+    "trackingAutostart": _validate_tracking_autostart,
     "showAllFlights": _validate_show_all_flights,
     "refreshIntervalSeconds": _validate_refresh_interval,
 }
