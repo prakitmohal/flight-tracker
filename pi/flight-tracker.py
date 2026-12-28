@@ -33,7 +33,8 @@ WEB_PORT = web_server.DEFAULT_PORT
 ############################################################
 
 FEEDER_DATA_PATH = "/data/aircraft.json"
-BOARD_URL = "http://matrix-driver.local/frame"
+RECEIVER_DATA_PATH = "/data/receiver.json"
+BOARD_URL = "http://matrix-driver.local"
 
 Plane = namedtuple("Plane", [
     "flightNum", "distance", "altitude", "aircraft", "airline",
@@ -124,13 +125,24 @@ def load_config():
     key_config = configparser.ConfigParser()
     key_config.read("keys.ini")
     k = key_config["settings"]
-    return {
+    config = {
         "aeroapi_key": k.get("aeroApiKey", "").strip(),
         "aeroapi_quota": k.get("aeroApiQuota", "").strip(),
         "feeder_url": "http://" + k["localIp"] + FEEDER_DATA_PATH,
-        "my_coords": (float(k["lat"]), float(k["lon"])),
+        "location_url": "http://" + k["localIp"] + RECEIVER_DATA_PATH,
         "board_url": k.get("boardUrl", BOARD_URL).strip() or BOARD_URL,
     }
+    location_url = config["location_url"]
+    try:
+        response = requests.get(location_url, timeout=10)
+        response.raise_for_status()
+        receiver = response.json()
+        config["my_coords"] = (float(receiver["lat"]), float(receiver["lon"]))
+        print("Location is lat/lon:", config["my_coords"])
+        
+    except (requests.RequestException, KeyError, TypeError, ValueError) as e:
+        raise RuntimeError("Could not read receiver location from feeder") from e
+    return config
 
 
 def run_single_flight(callsign, board, feeder_session, feeder_url, my_coords, parser):
@@ -309,8 +321,16 @@ def main():
     aeroapi_alert_active = False
     aeroapi_routes = {}
     display_power_active = None
+    tracking_was_active = False
+    stopped_initialized = False
+    stopped_announced = False
+    scheduled_paused_announced = False
     tracker_state = web_server.TrackerState()
     tracker_settings = web_server.TrackerSettings()
+    autostart = tracker_settings.get().get("trackingAutostart", True)
+    tracker_settings.update({"trackingActive": autostart})
+    if autostart:
+        tracker_state.wake()
     sys.stdout = web_server.Tee(web_server.log_sink, sys.stdout)
 
     try:
@@ -350,6 +370,57 @@ def main():
         refresh_interval_seconds = current_settings["refreshIntervalSeconds"]
         display_scheduled = is_display_scheduled(current_time, current_settings)
         chime_scheduled = is_chime_scheduled(current_time, current_settings)
+
+        if not current_settings["trackingActive"]:
+            if display_power_active:
+                try:
+                    board.blank_screen()
+                    board.set_display_power(False)
+                except requests.RequestException as e:
+                    print("Board display power update failed:", e)
+                display_power_active = False
+                stopped_initialized = True
+                displayed_flight_key = None
+                last_display_signature = None
+                alert_state = None
+            elif not stopped_initialized:
+                try:
+                    board.blank_screen()
+                    board.set_display_power(False)
+                except requests.RequestException as e:
+                    print("Board display power update failed:", e)
+                stopped_initialized = True
+            if tracking_was_active:
+                print("Tracking stopped.")
+                tracking_was_active = False
+            elif not stopped_announced:
+                print("Tracking is stopped. Start it from the Dashboard.")
+                stopped_announced = True
+            tracker_state.wait(0.5)
+            continue
+
+        if not tracking_was_active:
+            print("Tracking started.")
+            tracking_was_active = True
+
+        if current_settings["trackingActive"] and not display_scheduled:
+            if display_power_active:
+                try:
+                    board.blank_screen()
+                    board.set_display_power(False)
+                except requests.RequestException as e:
+                    print("Board display power update failed:", e)
+                display_power_active = False
+                displayed_flight_key = None
+                last_display_signature = None
+                alert_state = None
+            if not scheduled_paused_announced:
+                print("Outside scheduled display hours; pausing.")
+                scheduled_paused_announced = True
+            tracker_state.wait(max(0, refresh_interval_seconds))
+            continue
+
+        scheduled_paused_announced = False
 
         resumed = tracker_state.consume_resume()
         if resumed:

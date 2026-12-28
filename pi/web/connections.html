@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flight Tracker - Connections</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="layout">
+<aside class="sidebar" id="sidebar-container"></aside>
+
+  <main class="content">
+    <div class="container">
+      <header class="page-header">
+        <h1>Connections</h1>
+        <p>Feeder, board, and API connection settings.</p>
+      </header>
+
+      <div class="pause-banner" id="pauseBanner" hidden>
+        <div>
+          <div class="main">Tracking paused</div>
+          <div class="sub" id="pauseText">Live flight updates are paused.</div>
+        </div>
+        <button class="btn btn-primary" onclick="resumeTracking()">Resume tracking</button>
+      </div>
+
+      <div class="notice-inline" id="configNotice" hidden></div>
+
+
+      <!-- ADSB Feeder IP Address -->
+      <section class="card">
+        <div class="card-title"><h2>ADSB Feeder IP Address</h2></div>
+        <p class="card-desc">IP address of the ADS-B feeder.</p>
+        <input type="text" placeholder="e.g. 192.168.1.10" disabled>
+        <span style="margin:0 8px;">:</span>
+        <input type="text" placeholder="Port (usually 8080)" disabled>
+      </section>
+      <!-- ESP32 IP Address -->
+      <section class="card">
+        <div class="card-title"><h2>ESP32 IP Address</h2></div>
+        <p class="card-desc">IP address of the ESP32 display board.</p>
+        <input type="text" placeholder="e.g. 192.168.1.50" disabled>
+      </section>
+
+      <!-- AeroAPI Lookups -->
+      <section class="card">
+        <div class="card-title">
+          <h2>AeroAPI Lookups</h2>
+          <span class="value-badge" id="aeroval">Off</span>
+        </div>
+        <p class="card-desc">Enables AeroAPI route lookups for nearby aircraft.</p>
+        <div class="segmented" role="group" aria-label="AeroAPI">
+          <button class="btn" id="btnAeroOff" onclick="saveSetting('aeroapiEnabled', 0)">Off</button>
+          <button class="btn" id="btnAeroOn" onclick="saveSetting('aeroapiEnabled', 1)">On</button>
+        </div>
+        <div class="setting-meta">
+          <span id="aeroDefault">Default: Off</span>
+          <button type="button" class="link-btn" id="aeroReset" hidden
+                  onclick="resetAero()">Reset to default</button>
+        </div>
+      </section>
+
+      <!-- AeroAPI Key -->
+      <section class="card">
+        <div class="card-title"><h2>AeroAPI Key</h2></div>
+        <p class="card-desc">API key for AeroAPI lookups.</p>
+        <input type="text" placeholder="Enter AeroAPI key" disabled>
+      </section>
+      <!-- AeroAPI Quota -->
+      <section class="card">
+        <div class="card-title"><h2>AeroAPI Quota</h2></div>
+        <p class="card-desc">Configured AeroAPI quota threshold.</p>
+        <input type="text" placeholder="e.g. 1000" disabled>
+      </section>
+      <!-- AeroAPI Usage -->
+      <section class="card">
+        <div class="card-title"><h2>AeroAPI Usage</h2></div>
+        <p class="card-desc">Current AeroAPI usage (read-only).</p>
+        <input type="text" placeholder="0 / 1000" disabled>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script src="/nav.js"></script>
+<script>
+const WHAT = {blank:'nothing drawn', color:'a solid color', image:'an image', flight:'flight info'};
+const PAUSE_WHY = {
+  image: 'Showing test image — live flight updates are paused.',
+  color: 'Showing solid color — live flight updates are paused.',
+  blank: 'Screen blanked from Test — live flight updates are paused.',
+  manual: 'Live flight updates are paused.'
+};
+
+function setConn(cls, label){
+  const pill = document.getElementById('connPill');
+  pill.className = 'conn-pill ' + cls;
+  document.getElementById('connText').textContent = label;
+}
+
+function updatePauseBanner(t){
+  const el = document.getElementById('pauseBanner');
+  if (t && t.paused) {
+    el.hidden = false;
+    document.getElementById('pauseText').textContent = PAUSE_WHY[t.reason] || PAUSE_WHY.manual;
+    return true;
+  }
+  el.hidden = true;
+  return false;
+}
+
+function setControlsEnabled(enabled){
+  document.getElementById('scrollSpeed').disabled = !enabled;
+  document.getElementById('btnNormal').disabled = !enabled;
+  document.getElementById('btnFlip').disabled = !enabled;
+}
+
+function showNotice(text){
+  const el = document.getElementById('configNotice');
+  if (text) {
+    el.textContent = text;
+    el.hidden = false;
+  } else {
+    el.hidden = true;
+  }
+}
+
+let advancedDefaults = {aeroapiEnabled: false, refreshIntervalSeconds: 5, showAllFlights: true};
+const boardDefaults = {scrollSpeed: 20, flip180: 0};
+
+function applyConfig(cfg){
+  document.getElementById('scrollSpeed').value = cfg.scrollSpeed;
+  document.getElementById('speedval').textContent = cfg.scrollSpeed + ' px/s';
+  document.getElementById('btnNormal').className = 'btn' + (!cfg.flip180 ? ' active-accent' : '');
+  document.getElementById('btnFlip').className = 'btn' + (cfg.flip180 ? ' active-accent' : '');
+  document.getElementById('orientationval').textContent = cfg.flip180 ? 'Flipped 180°' : 'Normal';
+  document.getElementById('scrollDefault').textContent = 'Default: ' + boardDefaults.scrollSpeed + ' px/s';
+  document.getElementById('scrollReset').hidden = cfg.scrollSpeed === boardDefaults.scrollSpeed;
+  document.getElementById('orientationDefault').textContent = 'Default: Normal';
+  document.getElementById('orientationReset').hidden = cfg.flip180 === boardDefaults.flip180;
+  setControlsEnabled(true);
+  showNotice('');
+}
+
+function loadConfig(){
+  fetch('/config').then(r => {
+    if (r.status === 404) {
+      throw new Error('unsupported');
+    }
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }).then(applyConfig).catch(err => {
+    setControlsEnabled(false);
+    if (err.message === 'unsupported') {
+      showNotice('Reflash matrix-driver once to enable Scroll Speed and Display Orientation controls.');
+    } else {
+      showNotice("Can't load settings from the board right now.");
+    }
+  });
+}
+
+function saveConfig(params){
+  const qs = new URLSearchParams(params).toString();
+  fetch('/config?' + qs).then(r => {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+  }).then(() => loadConfig()).catch(() => {
+    showNotice('Failed to save setting to the board.');
+  });
+}
+
+function refresh(){
+  const statusReq = fetch('/status').then(r => {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  });
+  const trackerReq = fetch('/tracker').then(r => r.ok ? r.json() : null).catch(() => null);
+  Promise.all([statusReq, trackerReq]).then(([s, t]) => {
+    const isPaused = updatePauseBanner(t);
+    if(!s.on){
+      setConn('st-off', 'Display off');
+    } else if(isPaused){
+      setConn('st-blank', 'Paused');
+    } else {
+      setConn('st-live', 'Live');
+    }
+  }).catch(() => {
+    setConn('', 'Offline');
+  });
+}
+
+function resumeTracking(){
+  fetch('/tracker/resume', {method:'POST'}).then(refresh);
+}
+
+function applyAdvancedSettings(data){
+  const v = data.values;
+  advancedDefaults = data.defaults;
+  document.getElementById('btnAeroOff').className = 'btn' + (v.aeroapiEnabled ? '' : ' active-accent');
+  document.getElementById('btnAeroOn').className = 'btn' + (v.aeroapiEnabled ? ' active-accent' : '');
+  document.getElementById('aeroval').textContent = v.aeroapiEnabled ? 'On' : 'Off';
+  document.getElementById('aeroDefault').textContent = 'Default: Off';
+   document.getElementById('aeroReset').hidden = v.aeroapiEnabled === advancedDefaults.aeroapiEnabled;
+  }
+
+function loadAdvancedSettings(){
+  fetch('/settings').then(r => {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }).then(applyAdvancedSettings).catch(() => {});
+}
+
+function saveSetting(key, value){
+  const num = Number(value);
+  const isTimeString = typeof value === 'string' && value.includes(':');
+  let body;
+  if (Number.isFinite(num) && !isTimeString) {
+    body = {[key]: num};
+  } else {
+    body = {[key]: value};
+  }
+  fetch('/settings', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body)
+  }).then(r => {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }).then(d => {
+    applyAdvancedSettings(d);
+  }).catch(err => {
+    showNotice('Failed to save setting: ' + (err.message || err));
+  });
+}
+
+function resetScrollSpeed(){
+  saveConfig({scrollSpeed: boardDefaults.scrollSpeed});
+}
+
+function resetOrientation(){
+  saveConfig({flip180: boardDefaults.flip180});
+}
+
+function resetAero(){
+  saveSetting('aeroapiEnabled', advancedDefaults.aeroapiEnabled ? 1 : 0);
+}
+
+loadConfig();
+refresh();
+loadAdvancedSettings();
+setInterval(refresh, 2000);
+setInterval(loadAdvancedSettings, 2000);
+</script>
+</body>
+</html>

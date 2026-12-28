@@ -13,7 +13,6 @@ import aircraft_names
 
 W, H = 128, 64
 LOGO_SIZE = 34
-NAME_FONT_SIZE = 12
 NAME_WIDTH = 124
 NAME_SCROLL_GAP = 24
 
@@ -29,11 +28,10 @@ FLIGHT_NUMBER_X = 37
 ALTITUDE_X = 37
 ROUTE_X = 37
 
-DISTANCE_X = 93
-HEADING_X = 100
-SPEED_X = 93
+DISTANCE_X = 92
+HEADING_X = 106
+SPEED_X = 92
 
-COLUMN_GAP = 2
 
 ARROW_LOGO = "→"
 UP_ARROW = "↑"
@@ -195,9 +193,6 @@ def draw_route_line(d, origin, destination, speed, y):
     route = f"{origin}{ARROW_LOGO}{destination}" if origin else ""
     speed_text = fmt_speed(speed)
     route_width = SPEED_X - ROUTE_X
-
-    if route and speed_text:
-        route_width -= COLUMN_GAP
     if route and route_width > 0:
         d.text(
             (ROUTE_X, y), route, font=fit_font(d, route, route_width),
@@ -212,7 +207,7 @@ def draw_route_line(d, origin, destination, speed, y):
 
 
 def draw_name(d, text, y):
-    f = font(NAME_FONT_SIZE)
+    f = fit_font(d, text, NAME_WIDTH)
     text_width = d.textlength(text, font=f)
     if text_width <= NAME_WIDTH:
         d.text((64, y), text, font=f, fill="white", anchor="mm")
@@ -242,7 +237,7 @@ def render(m, timings=None):
     # Lines 1-3: right of the logo
     flight = airlines.display_flight(m.flightNum, m.registration)
     distance = fmt_distance(m.distance)
-    flight_width = DISTANCE_X - FLIGHT_NUMBER_X - COLUMN_GAP
+    flight_width = DISTANCE_X - FLIGHT_NUMBER_X
     distance_width = W - 2 - DISTANCE_X
     d.text(
         (FLIGHT_NUMBER_X, FLIGHT_NUMBER_Y), flight,
@@ -256,7 +251,7 @@ def render(m, timings=None):
     alt = fmt_alt(m.altitude, m.baro_rate)
     heading = fmt_heading(m.track)
     if heading:
-        altitude_width = HEADING_X - ALTITUDE_X - COLUMN_GAP
+        altitude_width = HEADING_X - ALTITUDE_X
         heading_width = W - 2 - HEADING_X
         d.text(
             (ALTITUDE_X, ALTITUDE_HEADING_Y), alt,
@@ -306,8 +301,8 @@ def display_signature(m):
 
 
 def marquee_mask(text, y):
-    f = font(NAME_FONT_SIZE)
     measure = ImageDraw.Draw(Image.new("1", (1, H), 0))
+    f = fit_font(measure, text, NAME_WIDTH)
     text_width = math.ceil(measure.textlength(text, font=f))
     if text_width <= NAME_WIDTH:
         return None

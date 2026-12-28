@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flight Tracker - Display</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="layout">
+<aside class="sidebar" id="sidebar-container"></aside>
+
+  <main class="content">
+    <div class="container">
+      <header class="page-header">
+        <h1>Display</h1>
+        <p>Brightness and display mode.</p>
+      </header>
+
+      <div class="notice-inline" id="configNotice" hidden></div>
+
+      <!-- BRIGHTNESS START -->
+      <section class="card">
+        <div class="card-title">
+          <h2>Brightness</h2>
+          <span class="value-badge" id="brval">60 / 255</span>
+        </div>
+        <div class="setting-row">
+          <div class="slider-wrap">
+            <input type="range" id="brightness" min="5" max="255" step="1" value="60"
+                   oninput="syncBrightnessPreview(this.value)"
+                   onchange="setBrightness(this.value)">
+          </div>
+          <input type="number" class="num-input" id="brightnessInput" min="5" max="255" step="1" value="60"
+                 aria-label="Brightness 0-255"
+                 onchange="setBrightness(this.value)">
+        </div>
+        <div class="setting-meta">
+          <span id="brightnessDefault">Default: 60 / 255</span>
+          <button type="button" class="link-btn" id="brightnessReset" hidden
+                  onclick="resetBrightness()">Reset to default</button>
+        </div>
+      </section>
+
+      <!-- BRIGHTNESS END -->
+
+      <!-- SCROLL SPEED START -->
+      <section class="card">
+        <div class="card-title">
+          <h2>Scroll Speed</h2>
+          <span class="value-badge" id="speedval">—</span>
+        </div>
+        <p class="card-desc">How fast long airline and aircraft names scroll across the display.</p>
+        <input type="range" id="scrollSpeed" min="5" max="40" value="20" disabled
+               oninput="document.getElementById('speedval').textContent=this.value+' px/s'"
+               onchange="saveConfig({scrollSpeed:this.value})">
+        <div class="setting-meta">
+          <span id="scrollDefault">Default: 20 px/s</span>
+          <button type="button" class="link-btn" id="scrollReset" hidden
+                  onclick="resetScrollSpeed()">Reset to default</button>
+        </div>
+      </section>
+      <!-- SCROLL SPEED END -->
+
+      <!-- REFRESH INTERVAL START -->
+      <section class="card">
+        <div class="card-title">
+          <h2>Refresh Interval</h2>
+          <span class="value-badge" id="refreshBadge">5 s</span>
+        </div>
+        <p class="card-desc">How often the board refreshes, in seconds.</p>
+        <div class="setting-meta">
+          <span>Setting a very short interval may not refresh faster if a poll is still in progress.</span>
+        </div>
+        <div class="setting-row">
+          <div class="slider-wrap">
+            <input type="range" id="refreshSlider" min="1" max="60" step="1" value="5"
+                   oninput="document.getElementById('refreshBadge').textContent=this.value+' s'"
+                   onchange="saveSetting('refreshIntervalSeconds', this.value)">
+          </div>
+          <input type="number" class="num-input" id="refreshInput" min="1" max="60" step="1" value="5"
+                 aria-label="Refresh interval in seconds"
+                 onchange="saveSetting('refreshIntervalSeconds', this.value)">
+        </div>
+        <div class="setting-meta">
+          <span id="refreshDefault">Default: 5 seconds</span>
+          <button type="button" class="link-btn" id="refreshReset" hidden
+                  onclick="resetSetting('refreshIntervalSeconds')">Reset to default</button>
+        </div>
+      </section>
+      <!-- REFRESH INTERVAL END -->
+
+      <!-- DISPLAY MODE START -->
+      <section class="card">
+        <div class="card-title">
+          <h2>Display Mode</h2>
+          <span class="value-badge" id="allFlightsBadge">—</span>
+        </div>
+        <p class="card-desc">On always shows the closest aircraft, even if it is far away. Off only shows aircraft within the alert radius (and leaves the screen blank otherwise).</p>
+        <div class="segmented" role="group" aria-label="Show all flights">
+          <button class="btn" id="btnAllOff" onclick="saveSetting('showAllFlights', 0)">Off</button>
+          <button class="btn" id="btnAllOn" onclick="saveSetting('showAllFlights', 1)">On</button>
+        </div>
+        <div class="setting-meta">
+          <span id="allFlightsDefault">Default: On</span>
+          <button type="button" class="link-btn" id="allFlightsReset" hidden
+                  onclick="resetSetting('showAllFlights')">Reset to default</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">
+          <h2>Alert Radius</h2>
+          <span class="value-badge" id="distBadge">—</span>
+        </div>
+        <p class="card-desc">Aircraft within this distance trigger the proximity border and chime.</p>
+        <div class="setting-row">
+          <div class="slider-wrap">
+            <input type="range" id="alertDistSlider" min="0.5" max="15" step="0.1" value="1.5"
+                   oninput="syncDistPreview(this.value)"
+                   onchange="saveSetting('alertDistanceNm', this.value)">
+          </div>
+          <input type="number" class="num-input" id="alertDistInput" min="0.1" max="50" step="0.1" value="1.5"
+                 aria-label="Alert radius in nautical miles"
+                 onchange="saveSetting('alertDistanceNm', this.value)">
+        </div>
+        <div class="setting-meta">
+          <span id="alertDistDefault">Default: 1.5 nm</span>
+          <button type="button" class="link-btn" id="alertDistReset" hidden
+                  onclick="resetSetting('alertDistanceNm')">Reset to default</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">
+          <h2>High-Altitude Cutoff</h2>
+          <span class="value-badge" id="altBadge">—</span>
+        </div>
+        <p class="card-desc">Aircraft at or above this altitude show a yellow border with no chime.</p>
+        <div class="setting-row">
+          <div class="slider-wrap">
+            <input type="range" id="highAltSlider" min="0" max="45000" step="500" value="30000"
+                   oninput="syncAltPreview(this.value)"
+                   onchange="saveSetting('highAltitudeFt', this.value)">
+          </div>
+          <input type="number" class="num-input" id="highAltInput" min="0" max="60000" step="100" value="30000"
+                 aria-label="High-altitude cutoff in feet"
+                 onchange="saveSetting('highAltitudeFt', this.value)">
+        </div>
+        <div class="setting-meta">
+          <span id="highAltDefault">Default: 30,000 ft</span>
+          <button type="button" class="link-btn" id="highAltReset" hidden
+                  onclick="resetSetting('highAltitudeFt')">Reset to default</button>
+        </div>
+      </section>
+
+      <!-- DISPLAY MODE END -->
+
+
+    
+      <!-- DISPLAY ORIENTATION START -->
+      <section class="card">
+        <div class="card-title">
+          <h2>Display Orientation</h2>
+          <span class="value-badge" id="orientationval">Normal</span>
+        </div>
+        <p class="card-desc">Flip the display 180&deg; to match how the cables and panel are mounted.</p>
+        <div class="segmented" role="group" aria-label="Display orientation">
+          <button class="btn" id="btnNormal" disabled onclick="saveConfig({flip180:0})">Normal</button>
+          <button class="btn" id="btnFlip" disabled onclick="saveConfig({flip180:1})">Flipped 180&deg;</button>
+        </div>
+        <div class="setting-meta">
+          <span id="orientationDefault">Default: Normal</span>
+          <button type="button" class="link-btn" id="orientationReset" hidden
+                  onclick="resetOrientation()">Reset to default</button>
+        </div>
+      </section>
+      <!-- DISPLAY ORIENTATION END -->
+    </div>
+</div>
+
+<script src="/nav.js"></script>
+<script>
+// Brightness + display mode + refresh + alert/high-alt settings for the LED board
+const boardDefaults = {brightness: 60, scrollSpeed: 20, flip180: 0};
+
+function setControlsEnabled(enabled){
+  document.getElementById('scrollSpeed').disabled = !enabled;
+  document.getElementById('btnNormal').disabled = !enabled;
+  document.getElementById('btnFlip').disabled = !enabled;
+}
+function showNotice(text){
+  const el = document.getElementById('configNotice');
+  if (text) { el.textContent = text; el.hidden = false; } else { el.hidden = true; }
+}
+function applyConfig(cfg){
+  document.getElementById('scrollSpeed').value = cfg.scrollSpeed;
+  document.getElementById('speedval').textContent = cfg.scrollSpeed + ' px/s';
+  document.getElementById('btnNormal').className = 'btn' + (!cfg.flip180 ? ' active-accent' : '');
+  document.getElementById('btnFlip').className = 'btn' + (cfg.flip180 ? ' active-accent' : '');
+  document.getElementById('orientationval').textContent = cfg.flip180 ? 'Flipped 180°' : 'Normal';
+  document.getElementById('orientationDefault').textContent = 'Default: Normal';
+  document.getElementById('orientationReset').hidden = cfg.flip180 === boardDefaults.flip180;
+  document.getElementById('scrollDefault').textContent = 'Default: ' + boardDefaults.scrollSpeed + ' px/s';
+  document.getElementById('scrollReset').hidden = cfg.scrollSpeed === boardDefaults.scrollSpeed;
+  setControlsEnabled(true);
+  showNotice('');
+}
+function resetScrollSpeed(){
+  saveConfig({scrollSpeed: boardDefaults.scrollSpeed});
+}
+function resetOrientation(){
+  saveConfig({flip180: boardDefaults.flip180});
+}
+
+function loadConfig(){
+  fetch('/config').then(r => {
+    if (r.status === 404) throw new Error('unsupported');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }).then(applyConfig).catch(err => {
+    setControlsEnabled(false);
+    if (err.message === 'unsupported') showNotice('Reflash matrix-driver once to enable Scroll Speed.');
+    else showNotice("Can't load settings from the board right now.");
+  });
+}
+function saveConfig(params){
+  const qs = new URLSearchParams(params).toString();
+  fetch('/config?' + qs).then(r => {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+  }).then(() => loadConfig()).catch(() => {
+    showNotice('Failed to save setting to the board.');
+  });
+}
+function resetScrollSpeed(){
+  saveConfig({scrollSpeed: boardDefaults.scrollSpeed});
+}
+function fmtNm(v){ return (v >= 10 ? v.toFixed(0) : v.toFixed(1)) + ' nm'; }
+function fmtFt(v){ return Number(v).toLocaleString() + ' ft'; }
+
+function syncDistPreview(v){
+  document.getElementById('alertDistInput').value = v;
+  document.getElementById('distBadge').textContent = fmtNm(Number(v));
+  document.getElementById('alertDistReset').hidden = Number(v) === settingDefaults.alertDistanceNm;
+}
+function syncAltPreview(v){
+  document.getElementById('highAltInput').value = v;
+  document.getElementById('altBadge').textContent = fmtFt(Number(v));
+  document.getElementById('highAltReset').hidden = Number(v) === settingDefaults.highAltitudeFt;
+}
+
+let settingDefaults = {showAllFlights: true, refreshIntervalSeconds: 5, alertDistanceNm: 1.5, highAltitudeFt: 30000};
+
+function syncBrightnessPreview(v){
+  document.getElementById('brightnessInput').value = v;
+  document.getElementById('brval').textContent = v + ' / 255';
+  updateBrightnessReset();
+}
+
+function setBrightness(v){
+  const num = Number(v);
+  if (!Number.isFinite(num)) return;
+  document.getElementById('brightness').value = num;
+  document.getElementById('brval').textContent = num + ' / 255';
+  fetch('/b?v=' + num).catch(() => {});
+  updateBrightnessReset();
+}
+
+function updateBrightnessReset(){
+  document.getElementById('brightnessReset').hidden = Number(document.getElementById('brightness').value) === boardDefaults.brightness;
+}
+
+function resetBrightness(){
+  document.getElementById('brightness').value = boardDefaults.brightness;
+  document.getElementById('brightnessInput').value = boardDefaults.brightness;
+  document.getElementById('brval').textContent = boardDefaults.brightness + ' / 255';
+  fetch('/b?v=' + boardDefaults.brightness).catch(() => {});
+  updateBrightnessReset();
+}
+
+function saveSetting(key, rawValue){
+  const num = Number(rawValue);
+  const isTimeString = typeof rawValue === 'string' && rawValue.includes(':');
+  let body;
+  if (Number.isFinite(num) && !isTimeString) {
+    body = {[key]: num};
+  } else {
+    body = {[key]: rawValue};
+  }
+  fetch('/settings', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)})
+     .then(r => r.ok ? r.json() : null).then(d => {
+      if(!d) return;
+      const v = d.values;
+      if (v.alertDistanceNm !== undefined) {
+        document.getElementById('alertDistSlider').value = Math.min(15, Math.max(0.5, v.alertDistanceNm));
+        document.getElementById('alertDistInput').value = v.alertDistanceNm;
+        document.getElementById('distBadge').textContent = fmtNm(v.alertDistanceNm);
+        document.getElementById('alertDistReset').hidden = v.alertDistanceNm === (d.defaults.alertDistanceNm);
+      }
+      if (v.highAltitudeFt !== undefined) {
+        document.getElementById('highAltSlider').value = Math.min(45000, Math.max(0, v.highAltitudeFt));
+        document.getElementById('highAltInput').value = v.highAltitudeFt;
+        document.getElementById('altBadge').textContent = fmtFt(v.highAltitudeFt);
+        document.getElementById('highAltReset').hidden = v.highAltitudeFt === (d.defaults.highAltitudeFt);
+      }
+       if (v.refreshIntervalSeconds !== undefined) {
+         document.getElementById('refreshSlider').value = v.refreshIntervalSeconds;
+        document.getElementById('refreshInput').value = v.refreshIntervalSeconds;
+        document.getElementById('refreshBadge').textContent = v.refreshIntervalSeconds + ' s';
+        document.getElementById('refreshReset').hidden = v.refreshIntervalSeconds === (d.defaults.refreshIntervalSeconds);
+      }
+      document.getElementById('btnAllOff').className = 'btn' + (!v.showAllFlights ? ' active-accent' : '');
+      document.getElementById('btnAllOn').className = 'btn' + (v.showAllFlights ? ' active-accent' : '');
+      document.getElementById('allFlightsBadge').textContent = v.showAllFlights ? 'On' : 'Off';
+      document.getElementById('allFlightsReset').hidden = v.showAllFlights === (d.defaults.showAllFlights);
+    }).catch(()=>{});
+}
+
+function resetSetting(key){
+  saveSetting(key, settingDefaults[key]);
+}
+
+// load settings for display mode only
+fetch('/settings').then(r => r.ok ? r.json() : null).then(d => {
+  if(!d) return;
+  settingDefaults = d.defaults;
+  const v = d.values;
+  document.getElementById('btnAllOff').className = 'btn' + (!v.showAllFlights ? ' active-accent' : '');
+  document.getElementById('btnAllOn').className = 'btn' + (v.showAllFlights ? ' active-accent' : '');
+  document.getElementById('allFlightsBadge').textContent = v.showAllFlights ? 'On' : 'Off';
+  document.getElementById('allFlightsDefault').textContent = 'Default: On';
+  document.getElementById('allFlightsReset').hidden = v.showAllFlights === settingDefaults.showAllFlights;
+  document.getElementById('alertDistSlider').value = Math.min(15, Math.max(0.5, v.alertDistanceNm));
+  document.getElementById('alertDistInput').value = v.alertDistanceNm;
+  document.getElementById('distBadge').textContent = fmtNm(v.alertDistanceNm);
+  document.getElementById('alertDistDefault').textContent = 'Default: ' + fmtNm(settingDefaults.alertDistanceNm);
+  document.getElementById('alertDistReset').hidden = v.alertDistanceNm === settingDefaults.alertDistanceNm;
+  document.getElementById('highAltSlider').value = Math.min(45000, Math.max(0, v.highAltitudeFt));
+  document.getElementById('highAltInput').value = v.highAltitudeFt;
+  document.getElementById('altBadge').textContent = fmtFt(v.highAltitudeFt);
+  document.getElementById('highAltDefault').textContent = 'Default: ' + fmtFt(settingDefaults.highAltitudeFt);
+  document.getElementById('highAltReset').hidden = v.highAltitudeFt === settingDefaults.highAltitudeFt;
+  document.getElementById('refreshSlider').value = v.refreshIntervalSeconds;
+  document.getElementById('refreshInput').value = v.refreshIntervalSeconds;
+  document.getElementById('refreshBadge').textContent = v.refreshIntervalSeconds + ' s';
+  document.getElementById('refreshDefault').textContent = 'Default: ' + settingDefaults.refreshIntervalSeconds + ' seconds';
+  document.getElementById('refreshReset').hidden = v.refreshIntervalSeconds === settingDefaults.refreshIntervalSeconds;
+}).catch(() => {});
+
+loadConfig();
+updateBrightnessReset();
+</script>
+</body>
+</html>
+

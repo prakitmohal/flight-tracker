@@ -3,23 +3,27 @@ import configparser
 import io
 import json
 import math
+import os
 import sys
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-DEFAULT_BOARD_URL = "http://matrix-driver.local/frame"
+DEFAULT_BOARD_URL = "http://matrix-driver.local"
 DEFAULT_PORT = 8090
 MAX_POST_BYTES = 64 * 1024
 
 DEFAULT_SETTINGS = {
     "alertDistanceNm": 1.5,
-    "highAltitudeFt": 30000,
+    "highAltitudeFt": 20000,
     "aeroapiEnabled": False,
-    "refreshIntervalSeconds": 5,
+    "trackingActive": False,
+    "trackingAutostart": True,
+    "refreshIntervalSeconds": 2,
     "showAllFlights": True,
 }
 
@@ -40,15 +44,19 @@ DEFAULT_SETTINGS.update(DEFAULT_DAY_TIMES)
 SETTINGS_PATH = Path(__file__).resolve().parent / "settings.json"
 WEB_DIR = Path(__file__).resolve().parent / "web"
 PAGE_ROUTES = {
-    "/": (WEB_DIR / "index.html", "text/html; charset=utf-8"),
-    "/index.html": (WEB_DIR / "index.html", "text/html; charset=utf-8"),
-    "/test": (WEB_DIR / "test.html", "text/html; charset=utf-8"),
-    "/test.html": (WEB_DIR / "test.html", "text/html; charset=utf-8"),
-    "/advanced": (WEB_DIR / "advanced.html", "text/html; charset=utf-8"),
-    "/advanced.html": (WEB_DIR / "advanced.html", "text/html; charset=utf-8"),
-    "/log-page": (WEB_DIR / "log.html", "text/html; charset=utf-8"),
-    "/log.html": (WEB_DIR / "log.html", "text/html; charset=utf-8"),
+    "/": (WEB_DIR / "dashboard.html", "text/html; charset=utf-8"),
+    "/index.html": (WEB_DIR / "dashboard.html", "text/html; charset=utf-8"),
+    "/connections": (WEB_DIR / "connections.html", "text/html; charset=utf-8"),
+    "/connections.html": (WEB_DIR / "connections.html", "text/html; charset=utf-8"),
+    "/dashboard": (WEB_DIR / "dashboard.html", "text/html; charset=utf-8"),
+    "/dashboard.html": (WEB_DIR / "dashboard.html", "text/html; charset=utf-8"),
+    "/display": (WEB_DIR / "display.html", "text/html; charset=utf-8"),
+    "/display.html": (WEB_DIR / "display.html", "text/html; charset=utf-8"),
+    "/diagnostics": (WEB_DIR / "diagnostics.html", "text/html; charset=utf-8"),
+    "/diagnostics.html": (WEB_DIR / "diagnostics.html", "text/html; charset=utf-8"),
+    "/log-page": (WEB_DIR / "diagnostics.html", "text/html; charset=utf-8"),
     "/style.css": (WEB_DIR / "style.css", "text/css; charset=utf-8"),
+    "/nav.js": (WEB_DIR / "nav.js", "application/javascript"),
 }
 GET_PROXY_PATHS = {"/status", "/do", "/color", "/b", "/vol", "/config"}
 POST_PROXY_PATHS = {"/img"}
@@ -72,20 +80,28 @@ def _validate_high_altitude(value):
     return int(round(min(60000.0, max(0.0, num))))
 
 
-def _validate_aeroapi_enabled(value):
+def _validate_bool(value, name="setting"):
     if isinstance(value, bool):
         return value
     if isinstance(value, (int, float)):
         return bool(value)
-    raise ValueError("aeroapiEnabled must be a boolean")
+    raise ValueError(f"{name} must be a boolean")
+
+
+def _validate_aeroapi_enabled(value):
+    return _validate_bool(value, "aeroapiEnabled")
 
 
 def _validate_show_all_flights(value):
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, (int, float)):
-        return bool(value)
-    raise ValueError("showAllFlights must be a boolean")
+    return _validate_bool(value, "showAllFlights")
+
+
+def _validate_tracking_active(value):
+    return _validate_bool(value, "trackingActive")
+
+
+def _validate_tracking_autostart(value):
+    return _validate_bool(value, "trackingAutostart")
 
 
 def _validate_refresh_interval(value):
@@ -122,6 +138,8 @@ SETTING_VALIDATORS = {
     "alertDistanceNm": _validate_alert_distance,
     "highAltitudeFt": _validate_high_altitude,
     "aeroapiEnabled": _validate_aeroapi_enabled,
+    "trackingActive": _validate_tracking_active,
+    "trackingAutostart": _validate_tracking_autostart,
     "showAllFlights": _validate_show_all_flights,
     "refreshIntervalSeconds": _validate_refresh_interval,
 }
@@ -246,7 +264,12 @@ class TrackerState:
         if timeout <= 0:
             self._wake_event.clear()
             return
-        self._wake_event.wait(timeout)
+        deadline = time.monotonic() + timeout
+        while not self._wake_event.is_set():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            time.sleep(min(0.5, remaining))
         self._wake_event.clear()
 
 
@@ -413,6 +436,14 @@ def make_handler(base_url, tracker_state=None, tracker_settings=None, verbose=Fa
                 msg = f"Board unreachable: {e}".encode("utf-8", errors="replace")
                 return False, 502, msg, "text/plain; charset=utf-8"
 
+        def tracker_response(self):
+            if tracker_state is None:
+                snapshot = {"paused": False, "reason": None, "standalone": True}
+            else:
+                snapshot = tracker_state.snapshot()
+            snapshot["trackingActive"] = settings.get()["trackingActive"]
+            return snapshot
+
         def do_GET(self):
             path = urllib.parse.urlsplit(self.path).path
             if path in PAGE_ROUTES:
@@ -426,10 +457,7 @@ def make_handler(base_url, tracker_state=None, tracker_settings=None, verbose=Fa
                 return
 
             if path == "/tracker":
-                if tracker_state is None:
-                    self.send_json(200, {"paused": False, "reason": None, "standalone": True})
-                else:
-                    self.send_json(200, tracker_state.snapshot())
+                self.send_json(200, self.tracker_response())
                 return
 
             if path == "/settings":
@@ -448,12 +476,33 @@ def make_handler(base_url, tracker_state=None, tracker_settings=None, verbose=Fa
 
         def do_POST(self):
             path = urllib.parse.urlsplit(self.path).path
-            if path == "/tracker/resume":
-                if tracker_state is None:
-                    self.send_json(200, {"paused": False, "reason": None, "standalone": True})
-                else:
+            if path == "/tracker/start":
+                payload = settings.update({"trackingActive": True})
+                if tracker_state is not None:
                     tracker_state.resume()
-                    self.send_json(200, tracker_state.snapshot())
+                    tracker_state.wake()
+                response = dict(payload)
+                response["tracker"] = self.tracker_response()
+                self.send_json(200, response)
+                return
+
+            if path == "/tracker/stop":
+                payload = settings.update({"trackingActive": False})
+                if tracker_state is not None:
+                    tracker_state.wake()
+                response = dict(payload)
+                response["tracker"] = self.tracker_response()
+                self.send_json(200, response)
+                return
+
+            if path == "/shutdown":
+                self.send_json(200, {"ok": True})
+                threading.Timer(0.1, lambda: os._exit(0)).start()
+                return
+                settings.update({"trackingActive": True})
+                if tracker_state is not None:
+                    tracker_state.resume()
+                self.send_json(200, self.tracker_response())
                 return
 
             if path == "/settings":
