@@ -112,22 +112,6 @@
 
       <section class="card">
         <div class="card-title">
-          <h2>Display</h2>
-          <span class="value-badge" id="displayBadge">—</span>
-        </div>
-        <div class="setting-row">
-          <span>Board</span>
-          <span id="displayState">—</span>
-          <span>Mode</span>
-          <span id="displayMode">—</span>
-        </div>
-        <div class="setting-meta">
-          <span id="displayDetail">Waiting for the board...</span>
-        </div>
-      </section>
-
-      <section class="card">
-        <div class="card-title">
           <h2>Display schedule</h2>
         </div>
         <p class="card-desc" id="scheduleDesc">Loading...</p>
@@ -149,6 +133,16 @@ const PAUSE_WHY = {
 };
 
 const el = id => document.getElementById(id);
+
+function fmtTime12(t){
+  if (!t) return '--';
+  const parts = t.split(':');
+  let h = parseInt(parts[0], 10);
+  const m = parts[1] || '00';
+  const ampm = h < 12 ? 'AM' : 'PM';
+  h = ((h + 11) % 12) + 1;
+  return h + ':' + m + ' ' + ampm;
+}
 
 function setConn(cls, label){
   const pill = el('connPill');
@@ -243,23 +237,11 @@ async function refresh(){
     el('stopBtn').disabled = !tracking;
   }
 
-  if (s) {
-    el('displayBadge').textContent = s.on ? 'On' : 'Off';
-    el('displayState').textContent = s.on ? 'Powered on' : 'Powered off';
-    el('displayMode').textContent = WHAT[s.mode] || s.mode || '—';
-    el('displayDetail').textContent = s.brightness != null ? 'Brightness: ' + s.brightness : '';
-  } else {
-    el('displayBadge').textContent = '—';
-    el('displayState').textContent = 'Unreachable';
-    el('displayMode').textContent = '—';
-    el('displayDetail').textContent = 'Make sure the matrix driver is running.';
-  }
-
   const v = data.values;
   const day = new Date().getDay();
-  const start = v['dispStart_' + day] || '09:00';
-  const end = v['dispEnd_' + day] || '21:00';
-  el('scheduleDesc').textContent = "Today's display window (server time) is " + start + ' to ' + end + '.';
+  const start = fmtTime12(v['dispStart_' + day] || '09:00');
+  const end = fmtTime12(v['dispEnd_' + day] || '21:00');
+  el('scheduleDesc').textContent = "Today's display window is " + start + ' to ' + end + '.';
 }
 
 async function setTracking(active){
