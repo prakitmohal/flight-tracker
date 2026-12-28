@@ -76,49 +76,6 @@
                   onclick="resetAero()">Reset to default</button>
         </div>
       </section>
-
-      <section class="card">
-        <div class="card-title">
-          <h2>Show All Flights</h2>
-          <span class="value-badge" id="allFlightsBadge">—</span>
-        </div>
-        <p class="card-desc">On always shows the closest aircraft, even if it is far away. Off only shows aircraft within the alert radius (and leaves the screen blank otherwise).</p>
-        <div class="segmented" role="group" aria-label="Show all flights">
-          <button class="btn" id="btnAllOff" onclick="saveSetting('showAllFlights', 0)">Off</button>
-          <button class="btn" id="btnAllOn" onclick="saveSetting('showAllFlights', 1)">On</button>
-        </div>
-        <div class="setting-meta">
-          <span id="allFlightsDefault">Default: On</span>
-          <button type="button" class="link-btn" id="allFlightsReset" hidden
-                  onclick="resetSetting('showAllFlights')">Reset to default</button>
-        </div>
-      </section>
-
-      <section class="card">
-        <div class="card-title">
-          <h2>Refresh interval</h2>
-          <span class="value-badge" id="refreshBadge">5 s</span>
-        </div>
-        <p class="card-desc">How often the tracker polls the ADS-B feeder, in seconds.</p>
-        <div class="setting-meta">
-          <span>Setting a very short interval may not refresh faster if a poll is still in progress.</span>
-        </div>
-        <div class="setting-row">
-          <div class="slider-wrap">
-            <input type="range" id="refreshSlider" min="1" max="60" step="1" value="5"
-                   oninput="document.getElementById('refreshBadge').textContent=this.value+' s'"
-                   onchange="saveSetting('refreshIntervalSeconds', this.value)">
-          </div>
-          <input type="number" class="num-input" id="refreshInput" min="1" max="60" step="1" value="5"
-                 aria-label="Refresh interval in seconds"
-                 onchange="saveSetting('refreshIntervalSeconds', this.value)">
-        </div>
-        <div class="setting-meta">
-          <span id="refreshDefault">Default: 5 seconds</span>
-          <button type="button" class="link-btn" id="refreshReset" hidden
-                  onclick="resetRefresh()">Reset to default</button>
-        </div>
-      </section>
     </div>
   </main>
 </div>
@@ -240,18 +197,8 @@ function applyAdvancedSettings(data){
   document.getElementById('btnAeroOn').className = 'btn' + (v.aeroapiEnabled ? ' active-accent' : '');
   document.getElementById('aeroval').textContent = v.aeroapiEnabled ? 'On' : 'Off';
   document.getElementById('aeroDefault').textContent = 'Default: Off';
-  document.getElementById('aeroReset').hidden = v.aeroapiEnabled === advancedDefaults.aeroapiEnabled;
-  document.getElementById('refreshSlider').value = v.refreshIntervalSeconds;
-  document.getElementById('refreshInput').value = v.refreshIntervalSeconds;
-  document.getElementById('refreshBadge').textContent = v.refreshIntervalSeconds + ' s';
-  document.getElementById('refreshDefault').textContent = 'Default: ' + advancedDefaults.refreshIntervalSeconds + ' seconds';
-  document.getElementById('refreshReset').hidden = v.refreshIntervalSeconds === advancedDefaults.refreshIntervalSeconds;
-  document.getElementById('btnAllOff').className = 'btn' + (!v.showAllFlights ? ' active-accent' : '');
-  document.getElementById('btnAllOn').className = 'btn' + (v.showAllFlights ? ' active-accent' : '');
-  document.getElementById('allFlightsBadge').textContent = v.showAllFlights ? 'On' : 'Off';
-  document.getElementById('allFlightsDefault').textContent = 'Default: On';
-  document.getElementById('allFlightsReset').hidden = v.showAllFlights === advancedDefaults.showAllFlights;
-}
+   document.getElementById('aeroReset').hidden = v.aeroapiEnabled === advancedDefaults.aeroapiEnabled;
+  }
 
 function loadAdvancedSettings(){
   fetch('/settings').then(r => {
@@ -293,10 +240,6 @@ function resetOrientation(){
 
 function resetAero(){
   saveSetting('aeroapiEnabled', advancedDefaults.aeroapiEnabled ? 1 : 0);
-}
-
-function resetRefresh(){
-  saveSetting('refreshIntervalSeconds', advancedDefaults.refreshIntervalSeconds);
 }
 
 loadConfig();

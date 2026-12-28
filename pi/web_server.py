@@ -49,7 +49,9 @@ PAGE_ROUTES = {
     "/dashboard.html": (WEB_DIR / "dashboard.html", "text/html; charset=utf-8"),
     "/display": (WEB_DIR / "display.html", "text/html; charset=utf-8"),
     "/display.html": (WEB_DIR / "display.html", "text/html; charset=utf-8"),
+    "/diagnostics": (WEB_DIR / "diagnostics.html", "text/html; charset=utf-8"),
     "/diagnostics.html": (WEB_DIR / "diagnostics.html", "text/html; charset=utf-8"),
+    "/log-page": (WEB_DIR / "diagnostics.html", "text/html; charset=utf-8"),
     "/style.css": (WEB_DIR / "style.css", "text/css; charset=utf-8"),
     "/nav.js": (WEB_DIR / "nav.js", "application/javascript"),
 }
