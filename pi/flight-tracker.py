@@ -34,7 +34,7 @@ WEB_PORT = web_server.DEFAULT_PORT
 
 FEEDER_DATA_PATH = "/data/aircraft.json"
 RECEIVER_DATA_PATH = "/data/receiver.json"
-BOARD_URL = "http://matrix-driver.local/frame"
+BOARD_URL = "http://matrix-driver.local"
 
 Plane = namedtuple("Plane", [
     "flightNum", "distance", "altitude", "aircraft", "airline",

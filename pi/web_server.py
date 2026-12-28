@@ -13,7 +13,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-DEFAULT_BOARD_URL = "http://matrix-driver.local/frame"
+DEFAULT_BOARD_URL = "http://matrix-driver.local"
 DEFAULT_PORT = 8090
 MAX_POST_BYTES = 64 * 1024
 
