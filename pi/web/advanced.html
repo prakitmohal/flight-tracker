@@ -19,6 +19,15 @@
     </div>
 
     <nav class="nav-list" aria-label="Primary">
+      <a class="nav-item" href="/dashboard">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="7" height="9" rx="1"/>
+          <rect x="14" y="3" width="7" height="5" rx="1"/>
+          <rect x="14" y="12" width="7" height="9" rx="1"/>
+          <rect x="3" y="16" width="7" height="5" rx="1"/>
+        </svg>
+        Dashboard
+      </a>
       <a class="nav-item" href="/">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="3"/>
@@ -70,14 +79,6 @@
         <h1>Advanced Settings</h1>
         <p>Hardware display preferences stored on the matrix driver.</p>
       </header>
-
-      <div class="banner" id="banner">
-        <span class="dot"></span>
-        <div>
-          <div class="main">Connecting...</div>
-          <div class="sub"></div>
-        </div>
-      </div>
 
       <div class="pause-banner" id="pauseBanner" hidden>
         <div>
@@ -271,8 +272,6 @@ function saveConfig(params){
 }
 
 function refresh(){
-  const b = document.getElementById('banner');
-  const main = b.querySelector('.main'), sub = b.querySelector('.sub');
   const statusReq = fetch('/status').then(r => {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return r.json();
@@ -280,32 +279,14 @@ function refresh(){
   const trackerReq = fetch('/tracker').then(r => r.ok ? r.json() : null).catch(() => null);
   Promise.all([statusReq, trackerReq]).then(([s, t]) => {
     const isPaused = updatePauseBanner(t);
-    const what = WHAT[s.mode] || s.mode;
     if(!s.on){
-      b.className = 'banner st-off';
-      main.textContent = 'OFF — LEDs are dark';
-      sub.textContent = 'When turned on it will show: ' + what;
       setConn('st-off', 'Display off');
     } else if(isPaused){
-      b.className = 'banner st-blank';
-      main.textContent = 'ON — showing ' + what;
-      sub.textContent = 'Flight tracker is paused';
       setConn('st-blank', 'Paused');
-    } else if(s.mode === 'blank'){
-      b.className = 'banner st-blank';
-      main.textContent = 'ON — blank screen';
-      sub.textContent = 'Powered on, nothing is being drawn';
-      setConn('st-blank', 'Standby');
     } else {
-      b.className = 'banner st-live';
-      main.textContent = 'ON — showing ' + what;
-      sub.textContent = '';
       setConn('st-live', 'Live');
     }
   }).catch(() => {
-    b.className = 'banner';
-    main.textContent = "Can't reach the board";
-    sub.textContent = '';
     setConn('', 'Offline');
   });
 }

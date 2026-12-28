@@ -309,8 +309,12 @@ def main():
     aeroapi_alert_active = False
     aeroapi_routes = {}
     display_power_active = None
+    tracking_was_active = False
+    stopped_initialized = False
+    stopped_announced = False
     tracker_state = web_server.TrackerState()
     tracker_settings = web_server.TrackerSettings()
+    tracker_settings.update({"trackingActive": False})
     sys.stdout = web_server.Tee(web_server.log_sink, sys.stdout)
 
     try:
@@ -350,6 +354,38 @@ def main():
         refresh_interval_seconds = current_settings["refreshIntervalSeconds"]
         display_scheduled = is_display_scheduled(current_time, current_settings)
         chime_scheduled = is_chime_scheduled(current_time, current_settings)
+
+        if not current_settings["trackingActive"]:
+            if display_power_active:
+                try:
+                    board.blank_screen()
+                    board.set_display_power(False)
+                except requests.RequestException as e:
+                    print("Board display power update failed:", e)
+                display_power_active = False
+                stopped_initialized = True
+                displayed_flight_key = None
+                last_display_signature = None
+                alert_state = None
+            elif not stopped_initialized:
+                try:
+                    board.blank_screen()
+                    board.set_display_power(False)
+                except requests.RequestException as e:
+                    print("Board display power update failed:", e)
+                stopped_initialized = True
+            if tracking_was_active:
+                print("Tracking stopped.")
+                tracking_was_active = False
+            elif not stopped_announced:
+                print("Tracking is stopped. Start it from the Dashboard.")
+                stopped_announced = True
+            tracker_state.wait(0.5)
+            continue
+
+        if not tracking_was_active:
+            print("Tracking started.")
+            tracking_was_active = True
 
         resumed = tracker_state.consume_resume()
         if resumed:

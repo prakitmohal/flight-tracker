@@ -19,6 +19,7 @@ DEFAULT_SETTINGS = {
     "alertDistanceNm": 1.5,
     "highAltitudeFt": 30000,
     "aeroapiEnabled": False,
+    "trackingActive": False,
     "refreshIntervalSeconds": 5,
     "showAllFlights": True,
 }
@@ -46,6 +47,8 @@ PAGE_ROUTES = {
     "/test.html": (WEB_DIR / "test.html", "text/html; charset=utf-8"),
     "/advanced": (WEB_DIR / "advanced.html", "text/html; charset=utf-8"),
     "/advanced.html": (WEB_DIR / "advanced.html", "text/html; charset=utf-8"),
+    "/dashboard": (WEB_DIR / "dashboard.html", "text/html; charset=utf-8"),
+    "/dashboard.html": (WEB_DIR / "dashboard.html", "text/html; charset=utf-8"),
     "/log-page": (WEB_DIR / "log.html", "text/html; charset=utf-8"),
     "/log.html": (WEB_DIR / "log.html", "text/html; charset=utf-8"),
     "/style.css": (WEB_DIR / "style.css", "text/css; charset=utf-8"),
@@ -72,20 +75,24 @@ def _validate_high_altitude(value):
     return int(round(min(60000.0, max(0.0, num))))
 
 
-def _validate_aeroapi_enabled(value):
+def _validate_bool(value, name="setting"):
     if isinstance(value, bool):
         return value
     if isinstance(value, (int, float)):
         return bool(value)
-    raise ValueError("aeroapiEnabled must be a boolean")
+    raise ValueError(f"{name} must be a boolean")
+
+
+def _validate_aeroapi_enabled(value):
+    return _validate_bool(value, "aeroapiEnabled")
 
 
 def _validate_show_all_flights(value):
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, (int, float)):
-        return bool(value)
-    raise ValueError("showAllFlights must be a boolean")
+    return _validate_bool(value, "showAllFlights")
+
+
+def _validate_tracking_active(value):
+    return _validate_bool(value, "trackingActive")
 
 
 def _validate_refresh_interval(value):
@@ -122,6 +129,7 @@ SETTING_VALIDATORS = {
     "alertDistanceNm": _validate_alert_distance,
     "highAltitudeFt": _validate_high_altitude,
     "aeroapiEnabled": _validate_aeroapi_enabled,
+    "trackingActive": _validate_tracking_active,
     "showAllFlights": _validate_show_all_flights,
     "refreshIntervalSeconds": _validate_refresh_interval,
 }
@@ -413,6 +421,14 @@ def make_handler(base_url, tracker_state=None, tracker_settings=None, verbose=Fa
                 msg = f"Board unreachable: {e}".encode("utf-8", errors="replace")
                 return False, 502, msg, "text/plain; charset=utf-8"
 
+        def tracker_response(self):
+            if tracker_state is None:
+                snapshot = {"paused": False, "reason": None, "standalone": True}
+            else:
+                snapshot = tracker_state.snapshot()
+            snapshot["trackingActive"] = settings.get()["trackingActive"]
+            return snapshot
+
         def do_GET(self):
             path = urllib.parse.urlsplit(self.path).path
             if path in PAGE_ROUTES:
@@ -426,10 +442,7 @@ def make_handler(base_url, tracker_state=None, tracker_settings=None, verbose=Fa
                 return
 
             if path == "/tracker":
-                if tracker_state is None:
-                    self.send_json(200, {"paused": False, "reason": None, "standalone": True})
-                else:
-                    self.send_json(200, tracker_state.snapshot())
+                self.send_json(200, self.tracker_response())
                 return
 
             if path == "/settings":
@@ -448,12 +461,30 @@ def make_handler(base_url, tracker_state=None, tracker_settings=None, verbose=Fa
 
         def do_POST(self):
             path = urllib.parse.urlsplit(self.path).path
-            if path == "/tracker/resume":
-                if tracker_state is None:
-                    self.send_json(200, {"paused": False, "reason": None, "standalone": True})
-                else:
+            if path == "/tracker/start":
+                payload = settings.update({"trackingActive": True})
+                if tracker_state is not None:
                     tracker_state.resume()
-                    self.send_json(200, tracker_state.snapshot())
+                    tracker_state.wake()
+                response = dict(payload)
+                response["tracker"] = self.tracker_response()
+                self.send_json(200, response)
+                return
+
+            if path == "/tracker/stop":
+                payload = settings.update({"trackingActive": False})
+                if tracker_state is not None:
+                    tracker_state.wake()
+                response = dict(payload)
+                response["tracker"] = self.tracker_response()
+                self.send_json(200, response)
+                return
+
+            if path == "/tracker/resume":
+                settings.update({"trackingActive": True})
+                if tracker_state is not None:
+                    tracker_state.resume()
+                self.send_json(200, self.tracker_response())
                 return
 
             if path == "/settings":

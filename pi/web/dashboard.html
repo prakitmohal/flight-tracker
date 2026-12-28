@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flight Tracker - Dashboard</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-icon">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+          <path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/>
+        </svg>
+      </div>
+      <span>Flight Tracker</span>
+    </div>
+
+    <nav class="nav-list" aria-label="Primary">
+      <a class="nav-item active" href="/dashboard">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="7" height="9" rx="1"/>
+          <rect x="14" y="3" width="7" height="5" rx="1"/>
+          <rect x="14" y="12" width="7" height="9" rx="1"/>
+          <rect x="3" y="16" width="7" height="5" rx="1"/>
+        </svg>
+        Dashboard
+      </a>
+      <a class="nav-item" href="/">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c0 .69.4 1.31 1.02 1.6.16.07.33.11.49.11H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+        Settings
+      </a>
+      <a class="nav-item" href="/test">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9 3h6"/>
+          <path d="M10 3v6l-4.5 7.5A2 2 0 0 0 7.2 19.5h9.6a2 2 0 0 0 1.7-3L14 9V3"/>
+        </svg>
+        Test
+      </a>
+      <a class="nav-item" href="/advanced">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="4" y1="21" x2="4" y2="14"/>
+          <line x1="4" y1="10" x2="4" y2="3"/>
+          <line x1="12" y1="21" x2="12" y2="12"/>
+          <line x1="12" y1="8" x2="12" y2="3"/>
+          <line x1="20" y1="21" x2="20" y2="16"/>
+          <line x1="20" y1="12" x2="20" y2="3"/>
+          <line x1="1" y1="14" x2="7" y2="14"/>
+          <line x1="9" y1="8" x2="15" y2="8"/>
+          <line x1="17" y1="16" x2="23" y2="16"/>
+        </svg>
+        Advanced
+      </a>
+      <a class="nav-item" href="/log-page">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 17.5 9 12l3.5 3.5L20 6"/>
+          <path d="M4 21h16"/>
+        </svg>
+        Log
+      </a>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="conn-pill" id="connPill">
+        <span class="dot"></span>
+        <span id="connText">Connecting...</span>
+      </div>
+    </div>
+  </aside>
+
+  <main class="content">
+    <div class="container">
+      <header class="page-header">
+        <h1>Dashboard</h1>
+        <p>Start, stop, and monitor flight tracking.</p>
+      </header>
+
+      <div class="banner" id="banner">
+        <span class="dot"></span>
+        <div>
+          <div class="main">Connecting...</div>
+          <div class="sub"></div>
+        </div>
+      </div>
+
+      <div class="pause-banner" id="pauseBanner" hidden>
+        <div>
+          <div class="main">Tracking paused</div>
+          <div class="sub" id="pauseText">Live flight updates are paused.</div>
+        </div>
+        <button class="btn btn-primary" onclick="resumeTracking()">Resume tracking</button>
+      </div>
+
+      <div class="notice-inline" id="actionNotice" hidden></div>
+
+      <section class="card">
+        <div class="card-title">
+          <h2>Tracking</h2>
+          <span class="value-badge" id="trackingBadge">—</span>
+        </div>
+        <p class="card-desc" id="trackingDesc">Loading...</p>
+        <div class="btn-group">
+          <button type="button" class="btn btn-primary" id="startBtn" onclick="setTracking(true)">Start tracking</button>
+          <button type="button" class="btn" id="stopBtn" onclick="setTracking(false)">Stop tracking</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">
+          <h2>Display</h2>
+          <span class="value-badge" id="displayBadge">—</span>
+        </div>
+        <div class="setting-row">
+          <span>Board</span>
+          <span id="displayState">—</span>
+          <span>Mode</span>
+          <span id="displayMode">—</span>
+        </div>
+        <div class="setting-meta">
+          <span id="displayDetail">Waiting for the board...</span>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">
+          <h2>Display schedule</h2>
+        </div>
+        <p class="card-desc" id="scheduleDesc">Loading...</p>
+        <div class="setting-meta">
+          <span>The display only updates during today's window.</span>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script>
+const WHAT = {blank:'nothing drawn', color:'a solid color', image:'an image', flight:'flight info'};
+const PAUSE_WHY = {
+  image: 'Showing test image — live flight updates are paused.',
+  color: 'Showing solid color — live flight updates are paused.',
+  blank: 'Screen blanked from Test — live flight updates are paused.',
+  manual: 'Live flight updates are paused.'
+};
+
+const el = id => document.getElementById(id);
+
+function setConn(cls, label){
+  const pill = el('connPill');
+  pill.className = 'conn-pill ' + cls;
+  el('connText').textContent = label;
+}
+
+function updatePauseBanner(t){
+  const paused = !!(t && t.paused);
+  el('pauseBanner').hidden = !paused;
+  if (paused) {
+    el('pauseText').textContent = PAUSE_WHY[t.reason] || PAUSE_WHY.manual;
+  }
+  return paused;
+}
+
+function showNotice(text){
+  const notice = el('actionNotice');
+  notice.textContent = text || '';
+  notice.hidden = !text;
+}
+
+async function refresh(){
+  const [t, data, s] = await Promise.all([
+    fetch('/tracker').then(r => r.ok ? r.json() : null).catch(() => null),
+    fetch('/settings').then(r => r.ok ? r.json() : null).catch(() => null),
+    fetch('/status').then(r => r.ok ? r.json() : null).catch(() => null)
+  ]);
+
+  if (!t || !data) {
+    const b = el('banner');
+    b.className = 'banner';
+    b.querySelector('.main').textContent = "Can't reach the tracker";
+    b.querySelector('.sub').textContent = 'Check that the Flight Tracker script is running.';
+    setConn('', 'Offline');
+    return;
+  }
+
+  const tracking = !!t.trackingActive;
+  const paused = updatePauseBanner(t);
+
+  if (t.standalone) {
+    el('banner').className = 'banner';
+    el('banner').querySelector('.main').textContent = 'Standalone web UI';
+    el('banner').querySelector('.sub').textContent = 'Tracking is controlled by flight-tracker.py, not this page.';
+    setConn('', 'Standalone');
+    el('trackingBadge').textContent = tracking ? 'Enabled' : 'Disabled';
+    el('trackingDesc').textContent = 'No tracker loop is running in this mode.';
+    el('startBtn').disabled = true;
+    el('stopBtn').disabled = true;
+  } else if (!tracking) {
+    el('banner').className = 'banner st-off';
+    el('banner').querySelector('.main').textContent = 'Tracking stopped';
+    el('banner').querySelector('.sub').textContent = 'Press Start tracking to resume monitoring.';
+    setConn('st-off', 'Stopped');
+  } else if (paused) {
+    el('banner').className = 'banner st-blank';
+    el('banner').querySelector('.main').textContent = 'Tracking paused';
+    el('banner').querySelector('.sub').textContent = PAUSE_WHY[t.reason] || PAUSE_WHY.manual;
+    setConn('st-blank', 'Paused');
+  } else if (!s) {
+    el('banner').className = 'banner';
+    el('banner').querySelector('.main').textContent = 'Tracking active';
+    el('banner').querySelector('.sub').textContent = 'Board unreachable; the tracker is still running.';
+    setConn('', 'Offline');
+  } else if (!s.on) {
+    el('banner').className = 'banner st-blank';
+    el('banner').querySelector('.main').textContent = 'Tracking active';
+    el('banner').querySelector('.sub').textContent = 'Display is off (check power or schedule).';
+    setConn('st-off', 'Display off');
+  } else if (s.mode === 'blank') {
+    el('banner').className = 'banner st-blank';
+    el('banner').querySelector('.main').textContent = 'Tracking active';
+    el('banner').querySelector('.sub').textContent = 'Display is on but blank.';
+    setConn('st-blank', 'Standby');
+  } else {
+    el('banner').className = 'banner st-live';
+    el('banner').querySelector('.main').textContent = 'Tracking active';
+    el('banner').querySelector('.sub').textContent = 'Showing ' + (WHAT[s.mode] || s.mode);
+    setConn('st-live', 'Live');
+  }
+
+  if (!t.standalone) {
+    el('trackingBadge').textContent = paused ? 'Paused' : (tracking ? 'Active' : 'Stopped');
+    el('trackingDesc').textContent = tracking
+      ? (paused ? 'Live updates are paused. Resume to continue monitoring the feed.' : 'Monitoring the ADS-B feeder and updating the display.')
+      : 'The tracker loop is stopped. Start it to monitor the feed and update the display.';
+
+    const startBtn = el('startBtn');
+    startBtn.disabled = tracking && !paused;
+    startBtn.textContent = paused ? 'Resume tracking' : 'Start tracking';
+    el('stopBtn').disabled = !tracking;
+  }
+
+  if (s) {
+    el('displayBadge').textContent = s.on ? 'On' : 'Off';
+    el('displayState').textContent = s.on ? 'Powered on' : 'Powered off';
+    el('displayMode').textContent = WHAT[s.mode] || s.mode || '—';
+    el('displayDetail').textContent = s.brightness != null ? 'Brightness: ' + s.brightness : '';
+  } else {
+    el('displayBadge').textContent = '—';
+    el('displayState').textContent = 'Unreachable';
+    el('displayMode').textContent = '—';
+    el('displayDetail').textContent = 'Make sure the matrix driver is running.';
+  }
+
+  const v = data.values;
+  const day = new Date().getDay();
+  const start = v['dispStart_' + day] || '09:00';
+  const end = v['dispEnd_' + day] || '21:00';
+  el('scheduleDesc').textContent = "Today's display window (server time) is " + start + ' to ' + end + '.';
+}
+
+async function setTracking(active){
+  showNotice('');
+  const btn = active ? el('startBtn') : el('stopBtn');
+  btn.disabled = true;
+  try {
+    const r = await fetch(active ? '/tracker/start' : '/tracker/stop', {method:'POST'});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    await r.json();
+    showNotice(active ? 'Tracking started.' : 'Tracking stopped.');
+  } catch (err) {
+    showNotice('Could not change tracking state: ' + (err.message || err));
+  } finally {
+    btn.disabled = false;
+    refresh();
+  }
+}
+
+function resumeTracking(){
+  showNotice('');
+  fetch('/tracker/resume', {method:'POST'})
+    .then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)))
+    .then(() => showNotice('Tracking resumed.'))
+    .catch(err => showNotice('Could not resume tracking: ' + err.message))
+    .then(refresh);
+}
+
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>
