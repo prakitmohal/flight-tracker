@@ -17,10 +17,10 @@ MAX_POST_BYTES = 64 * 1024
 
 DEFAULT_SETTINGS = {
     "alertDistanceNm": 1.5,
-    "highAltitudeFt": 30000,
+    "highAltitudeFt": 20000,
     "aeroapiEnabled": False,
     "trackingActive": False,
-    "refreshIntervalSeconds": 5,
+    "refreshIntervalSeconds": 2,
     "showAllFlights": True,
 }
 
@@ -43,14 +43,12 @@ WEB_DIR = Path(__file__).resolve().parent / "web"
 PAGE_ROUTES = {
     "/": (WEB_DIR / "index.html", "text/html; charset=utf-8"),
     "/index.html": (WEB_DIR / "index.html", "text/html; charset=utf-8"),
-    "/test": (WEB_DIR / "test.html", "text/html; charset=utf-8"),
-    "/test.html": (WEB_DIR / "test.html", "text/html; charset=utf-8"),
     "/advanced": (WEB_DIR / "advanced.html", "text/html; charset=utf-8"),
     "/advanced.html": (WEB_DIR / "advanced.html", "text/html; charset=utf-8"),
     "/dashboard": (WEB_DIR / "dashboard.html", "text/html; charset=utf-8"),
     "/dashboard.html": (WEB_DIR / "dashboard.html", "text/html; charset=utf-8"),
-    "/log-page": (WEB_DIR / "log.html", "text/html; charset=utf-8"),
-    "/log.html": (WEB_DIR / "log.html", "text/html; charset=utf-8"),
+    "/diagnostics": (WEB_DIR / "diagnostics.html", "text/html; charset=utf-8"),
+    "/diagnostics.html": (WEB_DIR / "diagnostics.html", "text/html; charset=utf-8"),
     "/style.css": (WEB_DIR / "style.css", "text/css; charset=utf-8"),
     "/nav.js": (WEB_DIR / "nav.js", "application/javascript"),
 }

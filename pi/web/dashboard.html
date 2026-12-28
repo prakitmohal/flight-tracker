@@ -49,12 +49,45 @@
 
       <section class="card">
         <div class="card-title">
+          <h2>Chime</h2>
+          <span class="value-badge" id="volval">25%</span>
+        </div>
+        <div class="btn-group">
+          <button class="btn btn-primary" onclick="send('chime')">Play chime</button>
+        </div>
+        <div class="setting-row">
+          <div class="slider-wrap">
+            <input type="range" id="vol" min="0" max="100" step="1" value="25"
+                   oninput="syncVolumePreview(this.value)"
+                   onchange="setVolume(this.value)">
+          </div>
+          <input type="number" class="num-input" id="volInput" min="0" max="100" step="1" value="25"
+                 aria-label="Chime volume 0-100"
+                 onchange="setVolume(this.value)">
+        </div>
+        <div class="setting-meta">
+          <span id="chimeDefault">Default: 25%</span>
+          <button type="button" class="link-btn" id="chimeReset" hidden
+                  onclick="resetChime()">Reset to default</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">
           <h2>Display schedule</h2>
         </div>
         <p class="card-desc" id="scheduleDesc">Loading...</p>
         <div class="setting-meta">
           <span>The display only updates during today's window.</span>
         </div>
+      </section>
+
+      <section class="card">
+        <div class="card-title">
+          <h2>Per-Day Display & Chime Schedule</h2>
+        </div>
+        <p class="card-desc">Set display and chime quiet hours for each day (Sunday-Saturday). The chime only sounds while the display is scheduled ON; it is silent whenever the display is off.</p>
+        <div id="dayScheduleContainer"></div>
       </section>
     </div>
   </main>
@@ -195,7 +228,43 @@ async function setTracking(active){
     showNotice('Could not change tracking state: ' + (err.message || err));
   } finally {
     btn.disabled = false;
-    refresh();
+const boardDefaults = {volume: 25};
+
+function syncVolumePreview(v){
+  document.getElementById('volInput').value = v;
+  document.getElementById('volval').textContent = v + '%';
+  updateVolumeReset();
+}
+
+function setVolume(v){
+  const num = Number(v);
+  if (!Number.isFinite(num)) return;
+  document.getElementById('vol').value = num;
+  document.getElementById('volval').textContent = num + '%';
+  fetch('/vol?v=' + num).catch(() => {});
+  updateVolumeReset();
+}
+
+function updateVolumeReset(){
+  document.getElementById('chimeReset').hidden = Number(document.getElementById('vol').value) === boardDefaults.volume;
+}
+
+function resetChime(){
+  document.getElementById('vol').value = boardDefaults.volume;
+  document.getElementById('volval').textContent = boardDefaults.volume + '%';
+  fetch('/vol?v=' + boardDefaults.volume).catch(() => {});
+  updateVolumeReset();
+}
+
+fetch('/vol').then(r => {
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.text();
+}).then(t => {
+  document.getElementById('vol').value = t;
+  document.getElementById('volval').textContent = t + '%';
+  updateVolumeReset();
+}).catch(() => {});
+
   }
 }
 
@@ -208,7 +277,44 @@ function resumeTracking(){
     .then(refresh);
 }
 
+const DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+
+function renderDaySchedule(data){
+  const v = data.values;
+  const container = document.getElementById('dayScheduleContainer');
+  let html = '<table style="width:100%;border-collapse:collapse"><thead><tr><th>Day</th><th>Display Start</th><th>Display End</th><th>Chime Quiet Start</th><th>Chime Quiet End</th></tr></thead><tbody>';
+  for(let i=0;i<7;i++){
+    html += `<tr><td>${DAYS[i]}</td>` +
+      `<td><input type="time" value="${v['dispStart_'+i]}" onchange="saveSetting('dispStart_${i}', this.value)"></td>` +
+      `<td><input type="time" value="${v['dispEnd_'+i]}" onchange="saveSetting('dispEnd_${i}', this.value)"></td>` +
+      `<td><input type="time" value="${v['chimeQuietStart_'+i]}" onchange="saveSetting('chimeQuietStart_${i}', this.value)"></td>` +
+      `<td><input type="time" value="${v['chimeQuietEnd_'+i]}" onchange="saveSetting('chimeQuietEnd_${i}', this.value)"></td></tr>`;
+  }
+  html += '</tbody></table>';
+  container.innerHTML = html;
+}
+
+function saveSetting(key, rawValue){
+  const num = Number(rawValue);
+  const isTimeString = typeof rawValue === 'string' && rawValue.includes(':');
+  let body;
+  if (Number.isFinite(num) && !isTimeString) {
+    body = {[key]: num};
+  } else {
+    body = {[key]: rawValue};
+  }
+  fetch('/settings', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)})
+    .then(r => r.ok ? r.json() : null).then(d => { if(d) renderDaySchedule(d); }).catch(()=>{});
+}
+
+function loadDaySchedule(){
+  fetch('/settings').then(r => r.ok ? r.json() : null).then(d => { if(d) renderDaySchedule(d); }).catch(()=>{});
+}
+
+function send(cmd){ fetch('/do?c=' + cmd).then(refresh); }
+
 refresh();
+loadDaySchedule();
 setInterval(refresh, 2000);
 </script>
 </body>
