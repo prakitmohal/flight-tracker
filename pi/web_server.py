@@ -1,5 +1,7 @@
 import argparse
-import configparser
+import connections
+import aeroapi
+from collections import deque
 import io
 import json
 import math
@@ -13,11 +15,11 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-DEFAULT_BOARD_URL = "http://matrix-driver.local"
 DEFAULT_PORT = 8090
 MAX_POST_BYTES = 64 * 1024
 
 DEFAULT_SETTINGS = {
+    **connections.DEFAULTS,
     "alertDistanceNm": 1.5,
     "highAltitudeFt": 20000,
     "aeroapiEnabled": False,
@@ -110,7 +112,7 @@ def _validate_refresh_interval(value):
     num = float(value)
     if not math.isfinite(num):
         raise ValueError("refreshIntervalSeconds must be finite")
-    return int(round(min(60.0, max(1.0, num))))
+    return int(round(min(30.0, max(1.0, num))))
 
 
 def _validate_day_time(value, allow_empty=True):
@@ -135,6 +137,7 @@ def _validate_day_time(value, allow_empty=True):
 
 
 SETTING_VALIDATORS = {
+    **connections.VALIDATORS,
     "alertDistanceNm": _validate_alert_distance,
     "highAltitudeFt": _validate_high_altitude,
     "aeroapiEnabled": _validate_aeroapi_enabled,
@@ -155,15 +158,23 @@ class TrackerSettings:
         self._lock = threading.Lock()
         self.path = Path(path) if path is not None else SETTINGS_PATH
         self._values = dict(DEFAULT_SETTINGS)
+        self.usage = {}
+        self.started_once = False
         self._load()
 
     def _load(self):
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return
+        except FileNotFoundError:
+            raw = {}
         if not isinstance(raw, dict):
-            return
+            raise ValueError("Invalid settings.json")
+        migrating = "feederHost" not in raw
+        if migrating:
+            raw.update(connections.migrate(self.path.with_name("keys.ini")))
+            self.started_once = connections.ready({**connections.DEFAULTS, **raw})
+        else:
+            self.started_once = raw.get("startedOnce") is True
         for key, validator in SETTING_VALIDATORS.items():
             if key in raw:
                 try:
@@ -171,46 +182,82 @@ class TrackerSettings:
                 except (TypeError, ValueError):
                     pass
 
-    def _save(self):
+        if not self._values["aeroApiKey"] or not self._values["aeroApiQuota"]:
+            self._values["aeroapiEnabled"] = False
+        if migrating:
+            self._save(self._values, self.started_once)
+
+    def _save(self, values, started):
         tmp_path = self.path.with_suffix(self.path.suffix + ".tmp")
-        tmp_path.write_text(json.dumps(self._values, indent=2) + "\n", encoding="utf-8")
+        with open(tmp_path, "w", encoding="utf-8", opener=lambda p, flags: os.open(p, flags, 0o600)) as f:
+            json.dump(dict(values, startedOnce=started), f, indent=2)
+            f.write("\n")
         tmp_path.replace(self.path)
 
     def get(self):
         with self._lock:
             return dict(self._values)
 
+    def record_usage(self, key, cost):
+        with self._lock:
+            if key != self._values["aeroApiKey"]:
+                return
+            if cost is None:
+                self.usage = {**self.usage, "failed": True}
+            else:
+                self.usage = {"cost": cost, "updated": time.time()}
+
+    def refresh_usage(self):
+        key = self.get()["aeroApiKey"]
+        if key:
+            try:
+                cost = aeroapi.get_usage(key)
+            except (OSError, ValueError):
+                cost = None
+            self.record_usage(key, cost)
+
+    def _payload(self):
+        values = dict(self._values)
+        has_key = bool(values.pop("aeroApiKey"))
+        return {"values": values, "defaults": dict(DEFAULT_SETTINGS), "usage": dict(self.usage),
+                "hasApiKey": has_key, "configured": connections.ready(values)}
+
     def payload(self):
         with self._lock:
-            return {
-                "values": dict(self._values),
-                "defaults": dict(DEFAULT_SETTINGS),
-            }
+            return self._payload()
+
+    def startup(self):
+        active = self.started_once and connections.ready(self._values) and self._values["trackingAutostart"]
+        self.update({"trackingActive": active})
 
     def update(self, updates):
         if not isinstance(updates, dict):
             raise ValueError("Expected a JSON object")
         with self._lock:
-            next_values = dict(self._values)
+            values = dict(self._values)
             for key, value in updates.items():
                 if key not in SETTING_VALIDATORS:
-                    raise ValueError(f"Unknown setting: {key}")
-                next_values[key] = SETTING_VALIDATORS[key](value)
-            self._values = next_values
-            self._save()
-            return {
-                "values": dict(self._values),
-                "defaults": dict(DEFAULT_SETTINGS),
-            }
+                    raise ValueError("Unknown setting")
+                values[key] = SETTING_VALIDATORS[key](value)
+            if not connections.ready(values):
+                if "trackingActive" in updates and values["trackingActive"]:
+                    raise ValueError("Configure the feeder and matrix in Connections first")
+                values["trackingActive"] = False
+            if values["aeroapiEnabled"] and not (values["aeroApiKey"] and values["aeroApiQuota"]):
+                raise ValueError("Enter an AeroAPI key and spending threshold or disable lookups")
+            started = connections.ready(values) and (self.started_once or values["trackingActive"])
+            self._save(values, started)
+            self.started_once = started
+            key_changed = values["aeroApiKey"] != self._values["aeroApiKey"]
+            if key_changed:
+                self.usage = {}
+            self._values = values
+        if key_changed:
+            self.refresh_usage()
+        return self.payload()
 
     def reset(self):
-        with self._lock:
-            self._values = dict(DEFAULT_SETTINGS)
-            self._save()
-            return {
-                "values": dict(self._values),
-                "defaults": dict(DEFAULT_SETTINGS),
-            }
+        return self.update(DEFAULT_SETTINGS)
 
 
 class TrackerState:
@@ -218,6 +265,14 @@ class TrackerState:
         self._lock = threading.Lock()
         self._wake_event = threading.Event()
         self.board_lock = threading.Lock()
+        self.shutdown_requested = threading.Event()
+        self._feeder_error = None
+        self._preview = None
+        self._preview_version = 0
+        self._marquee = None
+        self._marquee_version = 0
+        self.scroll_speed = None
+        self._border = "off"
         self._paused = False
         self._reason = None
         self._resume_pending = False
@@ -226,9 +281,53 @@ class TrackerState:
         with self._lock:
             return self._paused
 
-    def snapshot(self):
+    def snapshot(self, known_marquee=None):
         with self._lock:
-            return {"paused": self._paused, "reason": self._reason}
+            data = {"paused": self._paused, "reason": self._reason,
+                    "feederError": self._feeder_error,
+                    "preview": self._preview_version if self._preview is not None else None,
+                    "scrollSpeed": self.scroll_speed, "border": self._border}
+            if known_marquee is not None:
+                data["marqueeVersion"] = self._marquee_version
+                if known_marquee != str(self._marquee_version):
+                    data["marquee"] = self._marquee
+            return data
+
+    def set_preview(self, frame, marquee=None):
+        # Incremental text updates leave the two scrolling bitmaps unchanged.
+        with self._lock:
+            if self._marquee is not marquee:
+                self._marquee = marquee
+                self._marquee_version = time.time_ns() // 1000
+            self._preview = frame
+            self._preview_version += 1
+
+    def set_border(self, border):
+        with self._lock:
+            self._border = border
+            self._preview_version += 1
+
+    def preview_png(self):
+        with self._lock:
+            if self._preview is None or self._paused or self._feeder_error:
+                return None
+            frame = self._preview.copy()
+            border = self._border
+        if border in ("normal", "high_altitude"):
+            from PIL import ImageDraw
+            color = "yellow" if border == "high_altitude" else "red"
+            ImageDraw.Draw(frame).rectangle((0, 0, frame.width - 1, frame.height - 1), outline=color)
+        output = io.BytesIO()
+        frame.save(output, format="PNG")
+        return output.getvalue()
+
+    def set_feeder_error(self, error):
+        with self._lock:
+            self._feeder_error = error
+
+    def request_shutdown(self):
+        self.shutdown_requested.set()
+        self.wake()
 
     def pause(self, reason="test"):
         with self._lock:
@@ -241,6 +340,15 @@ class TrackerState:
     def restore(self, previous):
         with self._lock:
             self._paused, self._reason = previous
+
+    def stop(self):
+        with self.board_lock, self._lock:
+            self._paused = False
+            self._reason = None
+            self._resume_pending = False
+            self._preview = None
+            self._border = "off"
+        self.wake()
 
     def resume(self):
         with self._lock:
@@ -281,17 +389,6 @@ def board_base_url(board_url):
     return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
 
 
-def load_board_url(keys_path=None):
-    config = configparser.ConfigParser()
-    path = Path(keys_path) if keys_path else Path(__file__).resolve().parent / "keys.ini"
-    config.read(path)
-    if config.has_section("settings"):
-        configured = config["settings"].get("boardUrl", "").strip()
-        if configured:
-            return configured
-    return DEFAULT_BOARD_URL
-
-
 def pause_reason_for_request(method, path, query):
     if method == "POST" and path == "/img":
         return "image"
@@ -305,31 +402,42 @@ def pause_reason_for_request(method, path, query):
 
 
 class LogSink:
-    def __init__(self):
+    def __init__(self, max_chars=1_000_000):
         self._lock = threading.Lock()
-        self._buffer = io.StringIO()
+        self._chunks = deque()
+        self._max_chars = max_chars
         self._offset = 0
-        self._max_chars = 1_000_000
-        self._terminal = None
+        self._stream = str(time.time_ns())
 
     def write(self, text):
         if not text:
             return
         with self._lock:
-            self._buffer.write(text)
             self._offset += len(text)
-            if self._offset > self._max_chars:
-                overflow = self._offset - self._max_chars
-                removed = self._buffer.read(overflow)
-                self._offset -= len(removed)
+            self._chunks.append((self._offset, text[-self._max_chars:]))
+            cutoff = self._offset - self._max_chars
+            while self._chunks[0][0] <= cutoff:
+                self._chunks.popleft()
+            end, first = self._chunks[0]
+            if len(first) > end - cutoff:
+                self._chunks[0] = (end, first[-(end - cutoff):])
 
     def flush(self):
-        if self._terminal is not None:
-            self._terminal.flush()
+        pass
 
-    def snapshot(self):
+    def snapshot(self, offset=0, stream=None):
         with self._lock:
-            return self._buffer.getvalue()
+            start = max(0, self._offset - self._max_chars)
+            reset = stream != self._stream or not start <= offset <= self._offset
+            if reset:
+                offset = start
+            parts = []
+            for end, text in reversed(self._chunks):
+                if end <= offset:
+                    break
+                parts.append(text[-(end - offset):])
+            return {"text": "".join(reversed(parts)), "offset": self._offset,
+                    "stream": self._stream, "reset": reset, "limit": self._max_chars}
 
 
 log_sink = LogSink()
@@ -354,6 +462,8 @@ class Tee:
 
 def make_handler(base_url, tracker_state=None, tracker_settings=None, verbose=False):
     settings = tracker_settings if tracker_settings is not None else TrackerSettings()
+
+    settings.refresh_usage()
 
     class FlightTrackerHandler(BaseHTTPRequestHandler):
         def log_message(self, format, *args):
@@ -391,7 +501,11 @@ def make_handler(base_url, tracker_state=None, tracker_settings=None, verbose=Fa
 
         def proxy(self, method, target_path, body=None, content_type=None, timeout=5):
             parsed = urllib.parse.urlsplit(self.path)
-            target_url = base_url + target_path
+            current_url = base_url or connections.board_url(settings.get())
+            if not current_url:
+                self.send_json(409, {"error": "Configure the matrix first"})
+                return
+            target_url = current_url + target_path
             if parsed.query:
                 target_url += "?" + parsed.query
             headers = {}
@@ -413,7 +527,12 @@ def make_handler(base_url, tracker_state=None, tracker_settings=None, verbose=Fa
                 self.send_bytes(status_code, resp_body, resp_type)
                 return
 
-            _, status_code, resp_body, resp_type = self._send_upstream(req, timeout)
+            ok, status_code, resp_body, resp_type = self._send_upstream(req, timeout)
+            if ok and target_path == "/config" and tracker_state is not None:
+                try:
+                    tracker_state.scroll_speed = int(json.loads(resp_body)["scrollSpeed"])
+                except (TypeError, ValueError, KeyError, OverflowError):
+                    pass
             self.send_bytes(status_code, resp_body, resp_type)
 
         def _send_upstream(self, req, timeout):
@@ -440,12 +559,20 @@ def make_handler(base_url, tracker_state=None, tracker_settings=None, verbose=Fa
             if tracker_state is None:
                 snapshot = {"paused": False, "reason": None, "standalone": True}
             else:
-                snapshot = tracker_state.snapshot()
-            snapshot["trackingActive"] = settings.get()["trackingActive"]
+                query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                snapshot = tracker_state.snapshot(query.get("marquee", [None])[0])
+            values = settings.get()
+            snapshot["trackingActive"] = values["trackingActive"]
+            snapshot["configured"] = connections.ready(values)
             return snapshot
 
         def do_GET(self):
             path = urllib.parse.urlsplit(self.path).path
+            if path == "/" and not connections.ready(settings.get()):
+                self.send_response(302)
+                self.send_header("Location", "/connections")
+                self.end_headers()
+                return
             if path in PAGE_ROUTES:
                 page, content_type = PAGE_ROUTES[path]
                 try:
@@ -454,6 +581,11 @@ def make_handler(base_url, tracker_state=None, tracker_settings=None, verbose=Fa
                     self.send_bytes(500, str(e).encode("utf-8"), "text/plain; charset=utf-8")
                     return
                 self.send_bytes(200, body, content_type, no_store=True)
+                return
+
+            if path == "/preview.png":
+                image = tracker_state.preview_png() if tracker_state and settings.get()["trackingActive"] else None
+                self.send_bytes(200 if image else 204, image or b"", "image/png", no_store=True)
                 return
 
             if path == "/tracker":
@@ -465,7 +597,13 @@ def make_handler(base_url, tracker_state=None, tracker_settings=None, verbose=Fa
                 return
 
             if path == "/log":
-                self.send_json(200, {"text": log_sink.snapshot()})
+                query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                try:
+                    offset = int(query.get("offset", ["0"])[0])
+                except ValueError:
+                    self.send_json(400, {"error": "Invalid log offset"})
+                    return
+                self.send_json(200, log_sink.snapshot(offset, query.get("stream", [None])[0]))
                 return
 
             if path in GET_PROXY_PATHS:
@@ -475,9 +613,25 @@ def make_handler(base_url, tracker_state=None, tracker_settings=None, verbose=Fa
             self.send_bytes(404, b"Not found", "text/plain; charset=utf-8")
 
         def do_POST(self):
+            origin = self.headers.get("Origin")
+            if origin and origin != "http://" + self.headers.get("Host", ""):
+                self.send_json(403, {"error": "Use the tracker page to change settings"})
+                return
             path = urllib.parse.urlsplit(self.path).path
-            if path == "/tracker/start":
-                payload = settings.update({"trackingActive": True})
+            if path.startswith("/connections/test/"):
+                try:
+                    message = connections.probe(path.split("/")[-1], settings.get())
+                except (ValueError, TypeError, KeyError, OSError, OverflowError):
+                    self.send_json(400, {"error": "Connection failed. Check the saved settings and device."})
+                    return
+                self.send_json(200, {"message": message})
+                return
+            if path in ("/tracker/start", "/tracker/resume"):
+                try:
+                    payload = settings.update({"trackingActive": True})
+                except ValueError as exc:
+                    self.send_json(409, {"error": str(exc)})
+                    return
                 if tracker_state is not None:
                     tracker_state.resume()
                     tracker_state.wake()
@@ -489,7 +643,7 @@ def make_handler(base_url, tracker_state=None, tracker_settings=None, verbose=Fa
             if path == "/tracker/stop":
                 payload = settings.update({"trackingActive": False})
                 if tracker_state is not None:
-                    tracker_state.wake()
+                    tracker_state.stop()
                 response = dict(payload)
                 response["tracker"] = self.tracker_response()
                 self.send_json(200, response)
@@ -497,14 +651,11 @@ def make_handler(base_url, tracker_state=None, tracker_settings=None, verbose=Fa
 
             if path == "/shutdown":
                 self.send_json(200, {"ok": True})
-                threading.Timer(0.1, lambda: os._exit(0)).start()
+                if tracker_state is None:
+                    self.server.shutdown()
+                else:
+                    tracker_state.request_shutdown()
                 return
-                settings.update({"trackingActive": True})
-                if tracker_state is not None:
-                    tracker_state.resume()
-                self.send_json(200, self.tracker_response())
-                return
-
             if path == "/settings":
                 body = self.read_body()
                 if body is None:
@@ -512,7 +663,7 @@ def make_handler(base_url, tracker_state=None, tracker_settings=None, verbose=Fa
                 try:
                     updates = json.loads(body.decode("utf-8"))
                     payload = settings.update(updates)
-                except (UnicodeDecodeError, ValueError) as e:
+                except (TypeError, ValueError, OverflowError) as e:
                     self.send_json(400, {"error": str(e)})
                     return
                 if tracker_state is not None:
@@ -541,7 +692,7 @@ def make_handler(base_url, tracker_state=None, tracker_settings=None, verbose=Fa
 
 
 def start_in_background(
-    board_url,
+    board_url="",
     host="0.0.0.0",
     port=DEFAULT_PORT,
     tracker_state=None,
@@ -559,7 +710,7 @@ def start_in_background(
     )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    print(f"Web UI serving on http://{host}:{server.server_port} (board: {base_url})")
+    print(f"Web UI serving on http://{host}:{server.server_port}")
     return server
 
 
@@ -570,7 +721,7 @@ def main():
     parser.add_argument("--board-url", default=None)
     args = parser.parse_args()
 
-    url = args.board_url or load_board_url()
+    url = args.board_url or ""
     base_url = board_base_url(url)
     sys.stdout = Tee(log_sink, sys.stdout)
     server = ThreadingHTTPServer(
@@ -582,7 +733,7 @@ def main():
             verbose=True,
         ),
     )
-    print(f"Web UI serving on http://{args.host}:{args.port} (board: {base_url})")
+    print(f"Web UI serving on http://{args.host}:{args.port}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

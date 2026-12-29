@@ -1,83 +1,173 @@
-# What do I need to run this?
+# Running the tracker on a Raspberry Pi
 
-You'll need a bunch of stuff
-- python3
-- python3-geopy
-- python3-pil
-- git
+The goal is to get from a fresh clone to planes on the board without editing a single configuration file. You can run this on your feeder if it supports installing software, or on a separate Pi on the same network.
 
-On first run, the tracker downloads the airline and route data, so the Pi also
-needs network access. If the download is unavailable, the tracker can still run
-but airline names and route information may be limited.
+## 1. Check the hardware
 
-The board is normally reached at `http://matrix-driver.local`. If that name
-does not resolve (common when running from WSL), set `boardUrl` in `keys.ini`
-to the board's IP address, including `/frame`, for example:
-`http://192.168.1.50/frame`.
+- [Flash the ESP32](../esp32/README.md) and connect your matrix. The board should answer at `http://matrix-driver.local/status` or its IP address.
+- Check that the Pi can reach your feeder over HTTP. For example, for a feeder at `192.168.1.10` on port `8080`, check both URLs below.
 
-Run it by going
-- python3 flight-tracker.py
+| Example URL | What the tracker needs |
+| --- | --- |
+| `http://192.168.1.10:8080/data/receiver.json` | Receiver coordinates in `lat` and `lon` |
+| `http://192.168.1.10:8080/data/aircraft.json` | A recent Unix timestamp in `now` and an `aircraft` list |
 
-## Web UI
+The list can be empty. If your feeder hides the receiver coordinates, enable them on the local feed. There's no need to enter your home coordinates in the tracker.
 
-When `flight-tracker.py` runs, it also serves the control page on port `8090`:
+## 2. Install and run
 
-- `http://<pi-ip>:8090/dashboard` — start/stop tracking and see the current display state
-- `http://<pi-ip>:8090/` — ON/OFF, brightness, chime, alert radius, altitude cutoff, display mode, and display/chime schedule
-- `http://<pi-ip>:8090/test` — color picker, 32x32 image uploader, and blank screen. This is to test the matrix specifically
-- `http://<pi-ip>:8090/advanced` — scroll speed, display orientation, API lookups, Refresh interval
-- `http://<pi-ip>:8090/log-page` — everything the tracker prints to its console, live in the browser
-
-Edit `pi/web/index.html`, `pi/web/test.html`, `pi/web/advanced.html`, or `pi/web/style.css` and refresh the browser—no ESP32 reflash needed. All API calls are proxied to `boardUrl` from `keys.ini`.
-
-Tracking starts stopped by default. The Dashboard's Start/Stop controls update the `trackingActive` setting in `settings.json`, and the tracker loop reads that setting each cycle. A restart resumes tracking only if it was left running; Stop also blanks the display and powers the matrix off.
-
-To run the web UI by itself (without the tracker loop):
+On Raspberry Pi OS, open a terminal on the Pi and run these commands. If you already cloned the project, skip the clone step.
 
 ```bash
-python3 web_server.py
+sudo apt update
+sudo apt install git python3 python3-requests python3-geopy python3-pil
+cd ~
+git clone https://github.com/prakitmohal/flight-tracker.git
+cd ~/flight-tracker/pi
+python3 flight-tracker.py
 ```
 
-# Parameters
-
-From the `pi` directory, run:
+Leave the terminal open for now. If you prefer a virtual environment, install Git and Python 3 with venv support, then run the following from the `pi` directory instead of using the system Python packages.
 
 ```bash
-python3 flight-tracker.py --flight UAL123
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python flight-tracker.py
 ```
 
-Replace `UAL123` with the callsign shown in your ADS-B feed. The program looks for that callsign in the current local feed and displays its available details on the matrix once. The aircraft must be visible to your receiver at the time you run the command; this does not search for flights outside your receiver's coverage.
+## 3. Connect the feeder and matrix
 
-## Blank the display
+Open **`http://<pi-ip>:8090`** on your phone or computer. Replace `<pi-ip>` with the Pi's address. Run `hostname -I` on the Pi if you're unsure.
 
-From the `pi` directory, send a blank frame to the matrix and exit:
+Keep this on a trusted local network. The HTTP interface has no login, and anyone who can reach it can change settings or shut down the tracker. Don't forward port 8090 to the internet.
+
+On a fresh installation you'll land on **Connections**.
+
+1. Enter the feeder hostname or IPv4 address and port separately. Use `80` if the HTTP URL has no explicit port. Leave out `http://` and the path.
+2. Try `matrix-driver.local` for the ESP32. If that doesn't resolve, enter the board's IP address. Leave off `/frame`.
+3. Leave AeroAPI off for now. Click **Save connections**.
+4. Click **Test feeder** and **Test matrix**. The feeder test checks both endpoints without displaying your coordinates.
+5. Go to **Dashboard** and click **Start tracking**. The first standing data download can take a little while. If it's after 9 PM, check the schedule before wondering why the board is dark.
+
+![Connections page with sample device addresses](../docs/screenshots/connections.png)
+
+The application creates `settings.json` in this directory. Saving the devices doesn't start a fresh installation. Once you've started tracking, **Tracking Autostart** determines what happens on the next launch, even if you previously clicked Stop. A temporarily unavailable device is retried automatically.
+
+**Upgrading from keys.ini?** On first launch with older settings the tracker tries to import the feeder, matrix and AeroAPI details from `pi/keys.ini`. Check Connections before retiring your old file. Future edits belong in the web UI. Both files may contain plaintext credentials and are ignored by Git.
+
+## Using the web interface
+
+| Page | What you'll find |
+| --- | --- |
+| [Dashboard](../docs/screenshots/dashboard.png) · `/dashboard` | Matrix preview, Start and Stop, autostart, chime volume and weekly schedule |
+| [Display](../docs/screenshots/display.png) · `/display` | Brightness, scroll speed, refresh interval, flight selection, alert radius, altitude cutoff and orientation |
+| [Connections](../docs/screenshots/connections.png) · `/connections` | Device addresses, connection tests and optional AeroAPI settings |
+| [Diagnostics](../docs/screenshots/diagnostics.png) · `/diagnostics` | Solid color, image upload, blank screen, console logs and End program |
+
+The links above open screenshots with sample data. The dashboard preview shows the latest flight frame sent by the Pi, including the alert border. Long names scroll in the browser using the same bitmaps as the ESP32. The two displays run independently, so their scroll positions can differ.
+
+**Stop tracking** blanks the panel and keeps the web interface running. **End program** closes the application too. To get the website back, restart the script or service. Diagnostic tests pause flight updates. Click **Resume tracking** when you're done.
+
+### Defaults
+
+| Setting | Initial value |
+| --- | --- |
+| First launch | Tracking stopped |
+| Autostart after first Start | On |
+| Refresh interval | 2 seconds, adjustable from 1 to 30 |
+| Display mode | Show the closest flight even outside the alert radius |
+| Alert radius | 1.5 nautical miles |
+| High-altitude cutoff | 20,000 ft |
+| Display hours | 9 AM to 9 PM daily |
+| Chime quiet hours | 9 AM to 5 PM Monday through Friday, none on weekends |
+| AeroAPI | Off |
+
+Schedules use the Pi's local time. Clear either quiet-hours field to allow chimes throughout that day's display window. Clearing either display time or setting both display times equal disables that day's display.
+
+## Which plane wins?
+
+The aircraft closest to the receiver by horizontal distance wins. The tracker skips malformed entries and positions older than 15 seconds when the feeder supplies `seen_pos`. It uses the registration if the callsign is missing. Turn off **Show All Flights** to leave the board blank until something enters the alert radius.
+
+| Closest aircraft | Border | Chime |
+| --- | --- | --- |
+| Outside the radius | None | Silent |
+| Inside, below the cutoff | Red | On entry if the schedule permits |
+| Inside, at or above the cutoff | Yellow | Silent |
+
+The chime plays when the border first activates. A second flight taking over while the border stays lit won't trigger another chime.
+
+## Where do the routes come from?
+
+The Pi downloads [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data) when tracking first runs during display hours. It checks for updates on later route lookups after 24 hours. If an update fails it can use the existing copy. Without a first download, airline names and routes may be missing.
+
+The tracker matches the callsign to possible legs, checks the aircraft's position against each leg and uses heading to break close ties. If nothing fits, it leaves the route blank. Callsigns get reused and routes change, so treat these as estimates.
+
+### Optional FlightAware AeroAPI
+
+I wanted better route information for the planes I can actually hear without paying to look up everything my receiver sees.
+
+In **Connections**, enter your API key and a spending threshold in USD. Save to see the reported usage and its timestamp. Enable lookups when ready. Leave the key field blank to keep a saved key. To remove it, turn off lookups and select the removal checkbox before saving.
+
+- With a saved key, the Pi checks account usage at startup and when the key changes, even if route lookups are off. It updates the cached amount during the existing pre-flight usage checks. Viewing Connections only reads the Pi's cache. The amount may lag the latest flight charge.
+- Automatic flight lookups are limited to the start of a nearby, below-cutoff alert. Empty identifiers and callsigns matching the registration are skipped.
+- The tracker checks reported account usage before requesting a flight. At or above the threshold, or if usage can't be verified, it skips the flight request. **This isn't a guaranteed billing cap.** A request can take spending past the threshold.
+- A complete en-route result takes priority over standing data. Successful routes are cached while the aircraft remains in the feed. If a request fails or returns no usable route, the tracker falls back to local data.
+
+## Optional customizations
+
+You can skip all of these. Restart the tracker after changing local files to reload cached data.
+
+- **Logos.** Add an image such as `AAL.png` to [airline-logos](airline-logos/) using the three-letter ICAO prefix. The built-in jet appears when there's no match. The [airline logo scraper](https://github.com/Jxck-S/airline-logo-scraper) is one way to find images. Check usage rights before sharing logos.
+- **Regional airlines and individual aircraft.** Copy [reglist.example.csv](reglist.example.csv) to `reglist.csv`. Match the registration in `reg`, the operating callsign prefix in `operator` and the marketed airline in `brand`. For example, `N11002,SKW,UAL,,` maps that example SkyWest registration to United Express. Set `override` for a custom name and `logo_key` for a logo filename without the extension. Leave unused fields empty.
+- **Airport codes.** Copy [routeOverride.example.csv](routeOverride.example.csv) to `routeOverride.csv`. A row like `JFK,NYC` changes the displayed airport code for both local and AeroAPI routes.
+- **Aircraft descriptions.** [aircraft_names.py](aircraft_names.py) lists the manufacturer names and other text stripped from the display. Editing this changes tracked source code.
+
+## Optional startup at boot
+
+Tracking Autostart only takes effect once Python is running. To start Python when the Pi boots, use the included [systemd user service](flight-tracker.service). It assumes the system Python installation above and a checkout at `~/flight-tracker`. For a virtual environment, change the installed unit's interpreter to `%h/flight-tracker/pi/.venv/bin/python` before enabling it.
+
+Stop any manually launched tracker with Ctrl+C first. Run these as the user who owns the checkout.
 
 ```bash
-python3 flight-tracker.py --blank
+cd ~/flight-tracker/pi
+mkdir -p ~/.config/systemd/user
+cp flight-tracker.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now flight-tracker.service
+sudo loginctl enable-linger "$USER"
+systemctl --user status flight-tracker.service
 ```
 
-## what should I put in the airline-logos folder
+Lingering lets your user services run without an interactive login. The unit restarts on failure. After an intentional shutdown, run `systemctl --user start flight-tracker.service`. To disable the service, use `systemctl --user disable --now flight-tracker.service`.
 
-Fill out that folder with airline logos using their 3 digit code (AAL.png) so that the right airline logo appears. There are a few ways to do this. You can mass download a bunch of logos here: https://github.com/Jxck-S/airline-logo-scraper . If a logo can't be found a generic one will appear.
+## Command-line options
 
-## Route airport-code overrides
+Run from the `pi` directory with the regular tracker stopped to avoid competing for the display or port 8090.
 
-Add a `routeOverride.csv` file in the `pi` directory with `code,override`
-columns to replace airport codes in displayed routes. For example,
-`JFK,NYC` displays `NYC` instead of `JFK`. Overrides apply to routes from both
-the local route data and AeroAPI.
+| Command | Purpose |
+| --- | --- |
+| `python3 flight-tracker.py --flight UAL123` | Show a current callsign from the local feed once during scheduled hours. Uses local routes and waits up to 30 seconds before exiting. |
+| `python3 flight-tracker.py --blank` | Send a black frame and exit. Only the matrix address is needed. |
+| `python3 web_server.py` | Serve the web interface without the tracking loop. |
 
-## Registration list
+## Troubleshooting
 
-`reglist.example.csv` documents the format for registration-specific airline
-mappings. It is a template, not loaded by the program; runtime lookups read
-`reglist.csv`. Add custom mappings to `reglist.csv` using these columns:
+| Symptom | What to check |
+| --- | --- |
+| Website unavailable | Check the Pi address, port 8090 and whether Python is running. |
+| Start disabled | Save the feeder address, port and matrix address. Use the full tracker script. |
+| Feeder offline | Check both JSON URLs, the receiver coordinates and the clocks on both devices. A prolonged outage clears stale flight information. |
+| Matrix offline | Try the board's IP address in Connections and check its Wi-Fi connection. |
+| Panel goes dark after a minute | The ESP32 blanks the display after 60 seconds without a Pi heartbeat. Check tracking, the schedule and connectivity. |
+| No chime | Check volume, quiet hours, altitude and whether an alert was already active. Try Play chime on Dashboard. |
+| Generic jet or missing route | Check the logo filename and standing data download. Some callsigns have no matching route. |
+| Wrong regional airline | Check the registration and operator in `reglist.csv`. |
+| Upside-down display | Change orientation on Display. |
+| Brightness doesn't survive a reboot | Upload the current [ESP32 firmware](../esp32/README.md). |
 
-- `reg`: aircraft registration.
-- `operator`: operator callsign prefix, such as `RPA` or `SKW`.
-- `brand`: carrier code for the flight's brand, such as `AAL`, `DAL`, `UAL`, or `ASA`.
-- `override`: optional custom airline name to display.
-- `logo_key`: optional logo filename stem, without the `.png` extension.
+## Updating and testing
 
-The operator and brand fields resolve regional flights where carriers such as
-Republic and SkyWest operate flights for multiple airlines. Override and Logo Key are for when you get a bunch of planes that don't have IACO/IATA info. Blank fields are allowed when they are not needed.
+From the checkout, run `git pull --ff-only`. Review any local source changes first. Restart the script or run `systemctl --user restart flight-tracker.service`, then refresh the browser. Reflash the ESP32 for firmware changes. Your local settings and optional CSV files are ignored by Git.
+
+To run the automated tests from `pi`, use `python3 -B -m unittest discover`. Tests use temporary settings and simulated devices. They don't need a real feeder, ESP32 or AeroAPI key.

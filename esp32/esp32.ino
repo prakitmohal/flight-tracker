@@ -42,7 +42,7 @@ bool hasImage = false;
 bool frameBlank = false;   // true when the last Pi frame was all black
 bool alertBorderActive = false;
 bool alertBorderYellow = false;
-bool flip180 = true;
+bool flip180 = false;
 uint8_t marqueeSpeed = 20;   // pixels/second (1-60)
 
 struct MarqueeMask {
@@ -210,13 +210,24 @@ void loadState() {
   fillColor = prefs.getUShort("color", 0x07E0);
   hasImage = prefs.getBool("has", false);
   if (hasImage) prefs.getBytes("img", imgBuf, sizeof(imgBuf));
-  flip180 = prefs.getBool("flip180", true);
+  flip180 = prefs.getBool("flip180", false);
+  level = prefs.getUChar("brightness", 60);
   marqueeSpeed = constrain(prefs.getUChar("mspeed", 20), 1, 60);
   prefs.end();
   if (mode == MODE_IMAGE && !hasImage) mode = MODE_BLANK;
 }
 
 // ---- HTTP Handlers ----
+
+void showDiagnostic() {
+  // Give tests a fresh timeout even when tracking is stopped.
+  lastPythonHeartbeat = millis();
+  pythonHeartbeatTimedOut = false;
+  isOn = true;
+  alertBorderActive = false;
+  drawScreen();
+  applyPower();
+}
 
 void handleImage() {
   String hex = server.arg("plain");
@@ -232,7 +243,7 @@ void handleImage() {
   mode = MODE_IMAGE;
   saveImage();
   saveState();
-  drawScreen();
+  showDiagnostic();
   server.send(200, "text/plain", "Image uploaded");
 }
 
@@ -249,7 +260,7 @@ void handleColor() {
   uint8_t b = rgb & 0xFF;
   fillColor = display->color565(r, g, b);
   mode = MODE_COLOR;
-  drawScreen();
+  showDiagnostic();
   server.send(200, "text/plain", "ok");
 }
 
@@ -521,6 +532,8 @@ void handleConfig() {
   s += flip180 ? "true" : "false";
   s += ",\"scrollSpeed\":";
   s += String(marqueeSpeed);
+  s += ",\"brightness\":";
+  s += String(level);
   s += "}";
   server.send(200, "application/json", s);
 }
@@ -596,8 +609,14 @@ void setup() {
   server.on("/color", handleColor);
   server.on("/img", HTTP_POST, handleImage);
   server.on("/b", []() {
-    level = constrain(server.arg("v").toInt(), 5, 255);
-    applyPower();
+    uint8_t nextLevel = constrain(server.arg("v").toInt(), 5, 255);
+    if (level != nextLevel) {
+      level = nextLevel;
+      applyPower();
+      prefs.begin("matrix", false);
+      prefs.putUChar("brightness", level);
+      prefs.end();
+    }
     server.send(200, "text/plain", "ok");
   });
   server.begin();
@@ -607,7 +626,7 @@ void setup() {
   ArduinoOTA.begin();
 
   prefs.begin("matrix", false);
-  chimeVolume = prefs.getUChar("vol", 55);
+  chimeVolume = prefs.getUChar("vol", 25);
   prefs.end();
   audioBegin();
   lastPythonHeartbeat = millis();

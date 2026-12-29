@@ -22,7 +22,7 @@
 <aside class="sidebar" id="sidebar-container"></aside>
 
   <main class="content">
-    <div class="container">
+    <div class="container wide">
       <header class="page-header">
         <h1>Diagnostics</h1>
         <p>Send a solid color or 32&times;32 image directly to the LED panel. Console log streamed below.</p>
@@ -36,6 +36,7 @@
         <button class="btn btn-primary" onclick="resumeTracking()">Resume tracking</button>
       </div>
 
+      <div class="settings-grid">
       <section class="card">
         <div class="card-title">
           <h2>Solid Color</h2>
@@ -67,6 +68,7 @@
         </div>
       </section>
 
+      </div>
       <div class="log-toolbar">
         <span class="log-status" id="logStatus">Loading...</span>
         <div class="btn-group">
@@ -80,27 +82,21 @@
       <div class="log-pane">
         <pre id="logOut"></pre>
       </div>
+      <section class="card shutdown">
+        <div>
+          <h2>End program</h2>
+          <p id="shutdownNote">Stops the tracker and web interface. Restart the Python script on the Pi to reconnect.</p>
+        </div>
+        <button type="button" class="btn danger" onclick="endProgram(this)">End program</button>
+      </section>
     </div>
   </main>
 </div>
 
 <script src="/nav.js"></script>
 <script>
-const WHAT = {blank:'nothing drawn', color:'a solid color', image:'an image', flight:'flight info'};
-const PAUSE_WHY = {
-  image: 'Showing test image — live flight updates are paused.',
-  color: 'Showing solid color — live flight updates are paused.',
-  blank: 'Screen blanked from Diagnostics — live flight updates are paused.',
-  manual: 'Live flight updates are paused.'
-};
-
 function status(t){ document.getElementById('status').textContent = t; }
 
-function setConn(cls, label){
-  const pill = document.getElementById('connPill');
-  pill.className = 'conn-pill ' + cls;
-  document.getElementById('connText').textContent = label;
-}
 
 function updatePauseBanner(t){
   const el = document.getElementById('pauseBanner');
@@ -113,24 +109,23 @@ function updatePauseBanner(t){
   return false;
 }
 
-function refresh(){
-  const statusReq = fetch('/status').then(r => {
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    return r.json();
-  });
-  const trackerReq = fetch('/tracker').then(r => r.ok ? r.json() : null).catch(() => null);
-  Promise.all([statusReq, trackerReq]).then(([s, t]) => {
-    const isPaused = updatePauseBanner(t);
-    if(!s.on){
-      setConn('st-off', 'Display off');
-    } else if(isPaused){
-      setConn('st-blank', 'Paused');
-    } else {
-      setConn('st-live', 'Live');
-    }
-  }).catch(() => {
-    setConn('', 'Offline');
-  });
+async function refresh(){
+  const {tracker} = await readStatus();
+  updatePauseBanner(tracker);
+}
+
+async function endProgram(button){
+  if (!confirm('End the tracker and web interface? You will need to restart the Python script on the Pi.')) return;
+  button.disabled = true;
+  const note = document.getElementById('shutdownNote');
+  try {
+    const response = await fetch('/shutdown', {method:'POST'});
+    if (!response.ok) throw new Error();
+    note.textContent = 'Shutdown requested. Restart the script on the Pi to reconnect.';
+  } catch {
+    note.textContent = 'Could not confirm shutdown. Check the Pi.';
+    button.disabled = false;
+  }
 }
 
 function resumeTracking(){
@@ -205,16 +200,15 @@ function upload(){
 }
 
 // Log streaming
-const lines = [];
+let logText = "";
 let follow = true;
 let loading = false;
-let lastLength = 0;
+let offset = 0, stream = "";
 
 function render() {
   const out = document.getElementById('logOut');
-  if (!follow && lines.length) return;
-  const text = lines.join('');
-  if (out.textContent !== text) out.textContent = text;
+  if (!follow && logText) return;
+  if (out.textContent !== logText) out.textContent = logText;
   const pane = out.parentElement;
   if (follow) pane.scrollTop = pane.scrollHeight;
 }
@@ -229,14 +223,13 @@ async function poll() {
   if (loading) return;
   loading = true;
   try {
-    const r = await fetch('/log', {cache: 'no-store'});
+    const query = new URLSearchParams({offset, stream});
+    const r = await fetch('/log?' + query, {cache: 'no-store'});
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const data = await r.json();
-    const text = data.text || '';
-    const newPart = text.slice(lastLength);
-    lastLength = text.length;
-    if (newPart) lines.push(newPart);
-    while (lines.length > 2000) lines.shift();
+    offset = data.offset;
+    stream = data.stream;
+    logText = ((data.reset ? '' : logText) + data.text).slice(-data.limit);
     render();
     setLogStatus('log-live', 'Live');
   } catch (err) {
@@ -254,12 +247,12 @@ function setFollow(value) {
 }
 
 function clearLog() {
-  lines.length = 0;
+  logText = '';
   render();
 }
 
 function downloadLog() {
-  const blob = new Blob([lines.join('\n') + '\n'], {type: 'text/plain'});
+  const blob = new Blob([logText], {type: 'text/plain'});
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

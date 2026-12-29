@@ -1,0 +1,11 @@
+[Unit]
+Description=Flight Tracker matrix and dashboard
+
+[Service]
+WorkingDirectory=%h/flight-tracker/pi
+ExecStart=/usr/bin/python3 -B %h/flight-tracker/pi/flight-tracker.py
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

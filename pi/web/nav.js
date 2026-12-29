@@ -6,8 +6,9 @@ const NAV_ITEMS = [
 ];
 
 function normalizePath(path) {
-  if (path === '/' || path.endsWith('/index.html')) return '/';
-  return path;
+  if (path === '/' || path.endsWith('/index.html')) return '/dashboard';
+  if (path === '/log-page') return '/diagnostics';
+  return path.replace(/\.html$/, '');
 }
 
 function renderSidebar() {
@@ -23,8 +24,8 @@ function renderSidebar() {
     '</div>',
     '<nav class="nav-list" aria-label="Primary">',
     NAV_ITEMS.map(item => {
-      const isActive = item.href === current || (item.href === '/' && current === '/');
-      return '<a class="nav-item' + (isActive ? ' active' : '') + '" href="' + item.href + '">' + item.icon + item.label + '</a>';
+      const isActive = item.href === current;
+      return '<a ' + (isActive ? 'aria-current="page" ' : '') + 'class="nav-item' + (isActive ? ' active' : '') + '" href="' + item.href + '">' + item.icon + item.label + '</a>';
     }).join(''),
     '</nav>',
     '<div class="sidebar-footer">',
@@ -40,3 +41,51 @@ function renderSidebar() {
 }
 
 renderSidebar();
+
+function setConn(cls, label){
+  document.getElementById('connPill').className = 'conn-pill ' + cls;
+  document.getElementById('connText').textContent = label;
+}
+
+const PAUSE_WHY = {
+  image: 'Showing test image — live flight updates are paused.',
+  color: 'Showing solid color — live flight updates are paused.',
+  blank: 'Screen blanked from Diagnostics — live flight updates are paused.',
+  manual: 'Live flight updates are paused.'
+};
+
+function trackerStatus(t, s){
+  if (!t) return ['st-off', 'Offline', 'Cannot reach the tracker.'];
+  const tracking = !!t.trackingActive;
+  const paused = t.paused;
+  let state, label, detail;
+  if (t.standalone) {
+    [state, label, detail] = ['', 'Standalone', 'Run flight-tracker.py to start tracking.'];
+  } else if (!t.configured) {
+    [state, label, detail] = ['', 'Setup required', 'Configure the feeder and matrix.'];
+  } else if (!tracking) {
+    [state, label, detail] = ['', 'Stopped', 'Start tracking to monitor nearby flights.'];
+  } else if (paused) {
+    [state, label, detail] = ['st-blank', 'Paused', PAUSE_WHY[t.reason] || PAUSE_WHY.manual];
+  } else if (t.feederError) {
+    [state, label, detail] = ['st-blank', 'Feeder offline', t.feederError + ' Retrying automatically.'];
+  } else if (!s) {
+    [state, label, detail] = ['st-off', 'Matrix offline', 'Trying to reconnect to the matrix.'];
+  } else if (!s.on) {
+    [state, label, detail] = ['', 'Display off', 'Check the display schedule or power.'];
+  } else if (s.mode !== 'flight' || !t.preview) {
+    [state, label, detail] = ['st-blank', 'Standby', 'Waiting for the next flight.'];
+  } else {
+    [state, label, detail] = ['st-live', 'Live', 'Showing the latest frame sent by the Pi.'];
+  }
+  return [state, label, detail];
+}
+
+async function readStatus(){
+  const get = path => fetch(path).then(r => r.ok ? r.json() : null).catch(() => null);
+  const t = await get('/tracker');
+  const board = t?.configured && t.trackingActive ? await get('/status') : null;
+  const [state, label] = trackerStatus(t, board);
+  setConn(state, label);
+  return {tracker:t, board};
+}

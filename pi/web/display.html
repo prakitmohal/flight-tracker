@@ -11,14 +11,15 @@
 <aside class="sidebar" id="sidebar-container"></aside>
 
   <main class="content">
-    <div class="container">
+    <div class="container wide">
       <header class="page-header">
         <h1>Display</h1>
-        <p>Brightness and display mode.</p>
+        <p>Adjust panel settings and choose which flights trigger alerts.</p>
       </header>
 
       <div class="notice-inline" id="configNotice" hidden></div>
 
+      <div class="settings-grid">
       <!-- BRIGHTNESS START -->
       <section class="card">
         <div class="card-title">
@@ -32,7 +33,7 @@
                    onchange="setBrightness(this.value)">
           </div>
           <input type="number" class="num-input" id="brightnessInput" min="5" max="255" step="1" value="60"
-                 aria-label="Brightness 0-255"
+                 aria-label="Brightness 5-255"
                  onchange="setBrightness(this.value)">
         </div>
         <div class="setting-meta">
@@ -68,17 +69,17 @@
           <h2>Refresh Interval</h2>
           <span class="value-badge" id="refreshBadge">5 s</span>
         </div>
-        <p class="card-desc">How often the board refreshes, in seconds.</p>
+        <p class="card-desc">Refresh every 1 to 30 seconds.</p>
         <div class="setting-meta">
           <span>Setting a very short interval may not refresh faster if a poll is still in progress.</span>
         </div>
         <div class="setting-row">
           <div class="slider-wrap">
-            <input type="range" id="refreshSlider" min="1" max="60" step="1" value="5"
+            <input type="range" id="refreshSlider" min="1" max="30" step="1" value="5"
                    oninput="document.getElementById('refreshBadge').textContent=this.value+' s'"
                    onchange="saveSetting('refreshIntervalSeconds', this.value)">
           </div>
-          <input type="number" class="num-input" id="refreshInput" min="1" max="60" step="1" value="5"
+          <input type="number" class="num-input" id="refreshInput" min="1" max="30" step="1" value="5"
                  aria-label="Refresh interval in seconds"
                  onchange="saveSetting('refreshIntervalSeconds', this.value)">
         </div>
@@ -176,13 +177,15 @@
         </div>
       </section>
       <!-- DISPLAY ORIENTATION END -->
+      </div>
     </div>
+  </main>
 </div>
 
 <script src="/nav.js"></script>
 <script>
 // Brightness + display mode + refresh + alert/high-alt settings for the LED board
-const boardDefaults = {brightness: 60, scrollSpeed: 20, flip180: 0};
+const boardDefaults = {brightness: 60, scrollSpeed: 20, flip180: false};
 
 function setControlsEnabled(enabled){
   document.getElementById('scrollSpeed').disabled = !enabled;
@@ -194,6 +197,7 @@ function showNotice(text){
   if (text) { el.textContent = text; el.hidden = false; } else { el.hidden = true; }
 }
 function applyConfig(cfg){
+  if (Number.isFinite(cfg.brightness)) syncBrightnessPreview(cfg.brightness);
   document.getElementById('scrollSpeed').value = cfg.scrollSpeed;
   document.getElementById('speedval').textContent = cfg.scrollSpeed + ' px/s';
   document.getElementById('btnNormal').className = 'btn' + (!cfg.flip180 ? ' active-accent' : '');
@@ -232,9 +236,6 @@ function saveConfig(params){
     showNotice('Failed to save setting to the board.');
   });
 }
-function resetScrollSpeed(){
-  saveConfig({scrollSpeed: boardDefaults.scrollSpeed});
-}
 function fmtNm(v){ return (v >= 10 ? v.toFixed(0) : v.toFixed(1)) + ' nm'; }
 function fmtFt(v){ return Number(v).toLocaleString() + ' ft'; }
 
@@ -251,31 +252,38 @@ function syncAltPreview(v){
 
 let settingDefaults = {showAllFlights: true, refreshIntervalSeconds: 5, alertDistanceNm: 1.5, highAltitudeFt: 30000};
 
-function syncBrightnessPreview(v){
-  document.getElementById('brightnessInput').value = v;
-  document.getElementById('brval').textContent = v + ' / 255';
-  updateBrightnessReset();
+function syncBrightnessPreview(value){
+  const level = Math.max(5, Math.min(255, Math.round(Number(value))));
+  document.getElementById('brightness').value = level;
+  document.getElementById('brightnessInput').value = level;
+  document.getElementById('brval').textContent = level + ' / 255';
+  document.getElementById('brightnessReset').hidden = level === boardDefaults.brightness;
 }
 
-function setBrightness(v){
-  const num = Number(v);
-  if (!Number.isFinite(num)) return;
-  document.getElementById('brightness').value = num;
-  document.getElementById('brval').textContent = num + ' / 255';
-  fetch('/b?v=' + num).catch(() => {});
-  updateBrightnessReset();
-}
-
-function updateBrightnessReset(){
-  document.getElementById('brightnessReset').hidden = Number(document.getElementById('brightness').value) === boardDefaults.brightness;
+async function setBrightness(value){
+  syncBrightnessPreview(value);
+  const level = document.getElementById('brightness').value;
+  try {
+    const response = await fetch('/b?v=' + level);
+    if (!response.ok) throw new Error();
+    showNotice('');
+  } catch {
+    showNotice('Could not save brightness to the board.');
+  }
 }
 
 function resetBrightness(){
-  document.getElementById('brightness').value = boardDefaults.brightness;
-  document.getElementById('brightnessInput').value = boardDefaults.brightness;
-  document.getElementById('brval').textContent = boardDefaults.brightness + ' / 255';
-  fetch('/b?v=' + boardDefaults.brightness).catch(() => {});
-  updateBrightnessReset();
+  return setBrightness(boardDefaults.brightness);
+}
+
+async function refreshBoardStatus(){
+  const {tracker, board} = await readStatus();
+  if (!tracker || (tracker.trackingActive && !board)) {
+    setControlsEnabled(false);
+  } else if (document.getElementById('scrollSpeed').disabled) {
+    loadConfig();
+  }
+  setTimeout(refreshBoardStatus, 5000);
 }
 
 function saveSetting(key, rawValue){
@@ -347,8 +355,7 @@ fetch('/settings').then(r => r.ok ? r.json() : null).then(d => {
   document.getElementById('refreshReset').hidden = v.refreshIntervalSeconds === settingDefaults.refreshIntervalSeconds;
 }).catch(() => {});
 
-loadConfig();
-updateBrightnessReset();
+refreshBoardStatus();
 </script>
 </body>
 </html>
