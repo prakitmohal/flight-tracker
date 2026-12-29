@@ -44,8 +44,8 @@ Keep this on a trusted local network. The HTTP interface has no login, and anyon
 
 On a fresh installation you'll land on **Connections**.
 
-1. Enter the feeder hostname or IPv4 address and port separately. Use `80` if the HTTP URL has no explicit port. Leave out `http://` and the path.
-2. Try `matrix-driver.local` for the ESP32. If that doesn't resolve, enter the board's IP address. Leave off `/frame`.
+1. Enter the feeder hostname or IPv4 address and port separately. The JSON from Dump1090 is usually 8080.
+2. Try `matrix-driver.local` for the ESP32. If that doesn't resolve, enter the board's IP address.
 3. Leave AeroAPI off for now. Click **Save connections**.
 4. Click **Test feeder** and **Test matrix**. The feeder test checks both endpoints without displaying your coordinates.
 5. Go to **Dashboard** and click **Start tracking**. The first standing data download can take a little while. If it's after 9 PM, check the schedule before wondering why the board is dark.
@@ -53,8 +53,6 @@ On a fresh installation you'll land on **Connections**.
 ![Connections page with sample device addresses](../docs/screenshots/connections.png)
 
 The application creates `settings.json` in this directory. Saving the devices doesn't start a fresh installation. Once you've started tracking, **Tracking Autostart** determines what happens on the next launch, even if you previously clicked Stop. A temporarily unavailable device is retried automatically.
-
-**Upgrading from keys.ini?** On first launch with older settings the tracker tries to import the feeder, matrix and AeroAPI details from `pi/keys.ini`. Check Connections before retiring your old file. Future edits belong in the web UI. Both files may contain plaintext credentials and are ignored by Git.
 
 ## Using the web interface
 
