@@ -4,3 +4,5 @@ settings.json
 standing-data/
 /airline-logos/*
 !/airline-logos/jet-emoji.png
+__pycache__/
+*.pyc
