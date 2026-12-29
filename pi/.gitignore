@@ -1,8 +1,6 @@
-﻿keys.ini
 reglist.csv
 routeOverride.csv
 settings.json
-settings.json.tmp
 standing-data/
 /airline-logos/*
 !/airline-logos/jet-emoji.jpeg
