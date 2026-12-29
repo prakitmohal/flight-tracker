@@ -8,7 +8,7 @@ I'm a giant avgeek and I am constantly hearing planes overhead, and wondered "wh
 
 I originally wanted to do this the old school way, with a split-flap display, and saw how much a Vestaboard was and thought "I need something cheaper to start" and decided to put this on an LED matrix. Still old school, but much more affordable.
 
-As I, and by I mean every AI, built this, www.theflightwall.com really is selling their for a fair price, but there is something satisfying about being able to vibe code something and see just how much AI can do with coding.
+As I, and by I mean every AI I could get free trials for, built this, www.theflightwall.com really is selling their version for a fair price, but there is something satisfying about being able to vibe code something and see just how much AI can do with coding.
 
 ## How it works
 
