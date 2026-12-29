@@ -2,7 +2,7 @@
 
 ![Dashboard showing a sample flight and the 128×64 matrix preview](docs/screenshots/dashboard.png)
 
-*Sample data with the generic jet icon. You can add your own airline logos.*
+*Sample flight data. You can add your own airline logos.*
 
 I'm a giant avgeek and I am constantly hearing planes overhead, and wondered "what plane is it and where is it heading?" I already had the ADS-B feeder and figured I could look at that. I hand wrote the code about 5 years ago to pull the JSON from the feeder but got stuck on the API calls, and punted on it until I figured "I bet AI could help with this." And it did!
 
@@ -53,6 +53,6 @@ Pimoroni and Adafruit sell similar components, but everything was out of stock w
 The MIT grant doesn't cover the following assets or third-party data.
 
 - The [7×13 bitmap font](pi/fonts/README.md) is public domain.
-- I generated the [fallback jet image](pi/airline-logos/jet-emoji.jpeg) with ChatGPT.
+- The [fallback jet image](pi/airline-logos/jet-emoji.png) is [Air Transport](https://www.flaticon.com/free-icon/air-transport_45896). [Travel icons created by Magnific - Flaticon](https://www.flaticon.com/free-icons/travel).
 - I adapted the [airport chime](esp32/chime.h) from [Airport Call](https://pixabay.com/sound-effects/film-special-effects-airport-call-157168/) by gustavorezende, licensed under the [Pixabay Content License](https://pixabay.com/service/license-summary/). [How to substitute your own sound](esp32/README.md#changing-the-chime-optional). You can find other chimes here as well: https://pixabay.com/sound-effects/search/flughafen/
 - Standing data, additional airline logos and API data are supplied separately by their respective sources.

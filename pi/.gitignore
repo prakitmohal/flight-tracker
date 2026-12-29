@@ -3,4 +3,4 @@ routeOverride.csv
 settings.json
 standing-data/
 /airline-logos/*
-!/airline-logos/jet-emoji.jpeg
+!/airline-logos/jet-emoji.png

@@ -67,7 +67,7 @@ def load_logo(flight_num, registration=None):
         if os.path.splitext(name)[0].upper() == code
     ]
 
-    for name in matches + ["jet-emoji.jpeg"]:
+    for name in matches + ["jet-emoji.png"]:
         try:
             logo = Image.open(os.path.join(LOGO_DIR, name)).convert("RGBA")
         except OSError:
