@@ -38,7 +38,7 @@ python flight-tracker.py
 
 ## 3. Connect the feeder and matrix
 
-Open **`http://<pi-ip>:8090`** on your phone or computer. Replace `<pi-ip>` with the Pi's address. Run `hostname -I` on the Pi if you're unsure.
+Open **`http://<pi-ip>:8090`** on your phone or computer. Replace `<pi-ip>` with the Pi's address (the one that's running the script). Run `hostname -I` on the Pi if you're unsure.
 
 Keep this on a trusted local network. The HTTP interface has no login, and anyone who can reach it can change settings or shut down the tracker. Don't forward port 8090 to the internet.
 
