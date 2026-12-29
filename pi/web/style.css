@@ -637,19 +637,6 @@ input[type="file"]::file-selector-button:hover {
 [hidden] { display: none !important; }
 a { color: var(--accent); }
 
-.icon-credit {
-  margin-top: 12px;
-  text-align: center;
-  font-size: .75rem;
-}
-
-.icon-credit a {
-  color: #8496ac;
-  text-underline-offset: 3px;
-}
-
-.icon-credit a:hover,
-.icon-credit a:focus-visible { color: var(--accent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .wide, .dashboard { max-width: 1040px; }
 .settings-grid, .overview {

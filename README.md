@@ -53,6 +53,6 @@ Pimoroni and Adafruit sell similar components, but everything was out of stock w
 The MIT grant doesn't cover the following assets or third-party data.
 
 - The [7×13 bitmap font](pi/fonts/README.md) is public domain.
-- The [fallback jet image](pi/airline-logos/jet-emoji.png) is [Air Transport](https://www.flaticon.com/free-icon/air-transport_45896). [Travel icons created by Magnific - Flaticon](https://www.flaticon.com/free-icons/travel).
+- The [fallback jet image](pi/airline-logos/jet-emoji.png) comes from [SVG Repo](https://www.svgrepo.com/svg/198130/airplane-plane) and is public domain (CC0).
 - I adapted the [airport chime](esp32/chime.h) from [Airport Call](https://pixabay.com/sound-effects/film-special-effects-airport-call-157168/) by gustavorezende, licensed under the [Pixabay Content License](https://pixabay.com/service/license-summary/). [How to substitute your own sound](esp32/README.md#changing-the-chime-optional). You can find other chimes here as well: https://pixabay.com/sound-effects/search/flughafen/
 - Standing data, additional airline logos and API data are supplied separately by their respective sources.
