@@ -1,14 +1,14 @@
 # Flight Tracker
 
-I live on a flight path. Every time I heard a plane overhead I wanted to know which airline it was, what I was looking at and where it was going. So I built a board that tells me.
-
 ![Dashboard showing a sample flight and the 128×64 matrix preview](docs/screenshots/dashboard.png)
 
 *Sample data with the generic jet icon. You can add your own airline logos.*
 
-My original plan was to do this the old school way, with a split-flap display. Then I saw the price of a Vestaboard and figured I'd try a MUCH cheaper proof of concept with an LED matrix first.
+I'm a giant avgeek and I am constantly hearing planes overhead, and wondered "what plane is it and where is it heading?" I already had the ADS-B feeder and figured I could look at that. I hand wrote the code about 5 years ago to pull the JSON from the feeder but got stuck on the API calls, and punted on it until I figured "I bet AI could help with this." And it did!
 
-There are some very slick kits out there. Half the fun for me was being able to customize what shows up and when the airport chime goes off.
+I originally wanted to do this the old school way, with a split-flap display, and saw how much a Vestaboard was and thought "I need something cheaper to start" and decided to put this on an LED matrix. Still old school, but much more affordable.
+
+As I, and by I mean every AI, built this, www.theflightwall.com really is selling their for a fair price, but there is something satisfying about being able to vibe code something and see just how much AI can do with coding.
 
 ## How it works
 
@@ -21,6 +21,8 @@ My Raspberry Pi reads aircraft positions from my local ADS-B feeder, finds the c
 
 **You can run this without an API key.** The Pi downloads [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data) for airline and route lookups. FlightAware AeroAPI is optional and off by default.
 
+VRS is accurate enough for this hobby project, which is why it only does the AeroAPI lookup if something is actually worth looking up.
+
 ## Getting started
 
 1. Set up an ADS-B feeder that serves `/data/aircraft.json` and `/data/receiver.json` with receiver coordinates.
@@ -32,21 +34,17 @@ My Raspberry Pi reads aircraft positions from my local ADS-B feeder, finds the c
 
 ### ADS-B feeder
 
-I use [adsb.im](https://adsb.im/). I like that it also lets me feed Flightradar24 and FlightAware. The [FlightAware receiver build guide](https://www.flightaware.com/adsb/piaware/build/) gives you an idea of what to look for in a Raspberry Pi, ADS-B dongle and antenna.
+I use [adsb.im](https://adsb.im/). I like that it also lets me feed Flightradar24 and FlightAware. The [FlightAware receiver build guide](https://www.flightaware.com/adsb/piaware/build/) gives you an idea of what to look for in a Raspberry Pi, ADS-B dongle and antenna. Note that feeding FlightAware doubles your free allowance of lookups.
 
 ### RGB matrix
 
 My display is nowhere near my Pi, so I went with a separate Wi-Fi board. This software expects the ESP32's HTTP interface. A HUB75 bonnet wired directly to a Pi would need a different display driver.
 
-- [Waveshare ESP32-S3-RGB-Matrix](https://www.waveshare.com/esp32-s3-rgb-matrix.htm) with a speaker for the airport chime.
+- [Waveshare ESP32-S3-RGB-Matrix](https://www.waveshare.com/esp32-s3-rgb-matrix.htm) with a speaker for the airport chime. I didn't need the speaker but what was I NOT supposed to incorporate it?
 - [128×64 HUB75 RGB LED matrix](https://www.aliexpress.us/item/3256806484698558.html). Double and triple check the driver chips before ordering. This is the one that worked for me.
 - I use a Raspberry Pi 5 compatible power supply (5.1 V / 5 A, often labeled 27 W) and power my panel through the Waveshare board. Check the current requirements of your particular panel, especially at full brightness.
 
 Pimoroni and Adafruit sell similar components, but everything was out of stock when I ordered.
-
-## How much of this is vibe coded?
-
-I actually wrote the original JSON-to-flight-info code by hand a few years ago. Then I got stuck trying to find an API that would pull route data. Turns out I could do most of that locally. The rest has had plenty of help along the way.
 
 ## License and credits
 
