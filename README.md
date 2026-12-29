@@ -54,5 +54,5 @@ The MIT grant doesn't cover the following assets or third-party data.
 
 - The [7×13 bitmap font](pi/fonts/README.md) is public domain.
 - I generated the [fallback jet image](pi/airline-logos/jet-emoji.jpeg) with ChatGPT.
-- The [airport chime](esp32/chime.h) is a recording of four ascending notes. Its redistribution terms are unverified. [How to substitute your own sound](esp32/README.md#changing-the-chime-optional).
+- I adapted the [airport chime](esp32/chime.h) from [Airport Call](https://pixabay.com/sound-effects/film-special-effects-airport-call-157168/) by gustavorezende, licensed under the [Pixabay Content License](https://pixabay.com/service/license-summary/). [How to substitute your own sound](esp32/README.md#changing-the-chime-optional).
 - Standing data, additional airline logos and API data are supplied separately by their respective sources.
