@@ -6,24 +6,14 @@ import requests
 
 BASE_URL = "https://aeroapi.flightaware.com/aeroapi"
 SESSION = requests.Session()
+REQUEST_TIMEOUT_SECONDS = 3
 
 
-def check_usage(api_key, quota):
-    if not api_key:
-        print("AeroAPI usage check skipped: aeroApiKey is empty.")
-        return False
-
-    try:
-        quota_limit = float(quota)
-    except (TypeError, ValueError) as e:
-        raise ValueError("aeroApiQuota must be a number.") from e
-    if not math.isfinite(quota_limit) or quota_limit < 0:
-        raise ValueError("aeroApiQuota must be a finite, non-negative number.")
-
+def get_usage(api_key):
     response = SESSION.get(
         f"{BASE_URL}/account/usage",
         headers={"x-apikey": api_key},
-        timeout=10,
+        timeout=REQUEST_TIMEOUT_SECONDS, allow_redirects=False,
     )
     response.raise_for_status()
     usage = response.json()
@@ -38,6 +28,29 @@ def check_usage(api_key, quota):
     ):
         raise ValueError("AeroAPI usage response has no numeric total_cost.")
 
+    return total_cost
+
+
+def check_usage(api_key, quota, report=None):
+    if not api_key:
+        print("AeroAPI usage check skipped: aeroApiKey is empty.")
+        return False
+
+    try:
+        quota_limit = float(quota)
+    except (TypeError, ValueError) as e:
+        raise ValueError("aeroApiQuota must be a number.") from e
+    if not math.isfinite(quota_limit) or quota_limit < 0:
+        raise ValueError("aeroApiQuota must be a finite, non-negative number.")
+
+    try:
+        total_cost = get_usage(api_key)
+    except (requests.RequestException, ValueError):
+        if report:
+            report(api_key, None)
+        raise
+    if report:
+        report(api_key, total_cost)
     within_quota = total_cost < quota_limit
     status = "below quota" if within_quota else "at or above quota"
     print(
@@ -64,7 +77,7 @@ def lookup_enroute_route(api_key, ident):
     response = SESSION.get(
         f"{BASE_URL}/flights/{quote(ident, safe='')}",
         headers={"x-apikey": api_key},
-        timeout=10,
+        timeout=REQUEST_TIMEOUT_SECONDS,
     )
     response.raise_for_status()
     payload = response.json()
@@ -88,11 +101,11 @@ def lookup_enroute_route(api_key, ident):
     return None
 
 
-def lookup_route_if_allowed(api_key, quota, ident, registration):
-    if not check_usage(api_key, quota):
-        print("Skipping AeroAPI flight lookup: usage is at or above quota.")
-        return None
+def lookup_route_if_allowed(api_key, quota, ident, registration, report=None):
     if not is_flight_number(ident, registration):
         print("Skipping AeroAPI flight lookup: ident is empty or is a registration.")
+        return None
+    if not check_usage(api_key, quota, report):
+        print("Skipping AeroAPI flight lookup: usage is at or above quota.")
         return None
     return lookup_enroute_route(api_key, ident.strip())

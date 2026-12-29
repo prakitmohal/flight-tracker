@@ -1,5 +1,8 @@
 import argparse
-import configparser
+import math
+import signal
+from contextlib import ExitStack
+import connections
 import datetime
 import sys
 import time
@@ -14,27 +17,12 @@ import renderer
 import routes
 import web_server
 
-##########################################################
-# User Configurable Settings
-
-# Alert distance and high-altitude cutoff are configured in the web UI (saved in settings.json).
-
-# Set False to disable all AeroAPI network lookups.
-AEROAPI_ENABLED = False
-
-# Schedule uses the Raspberry Pi's local timezone.
-DISPLAY_END_TIME = datetime.time(21, 0)
-
-# How often to refresh the display, in seconds.
-refresh_interval_seconds = 5
 SLOW_OPERATION_LOG_THRESHOLD_SECONDS = 0.25
 WEB_PORT = web_server.DEFAULT_PORT
+FEED_GRACE_SECONDS = 15
+MAX_POSITION_AGE_SECONDS = 15
 
 ############################################################
-
-FEEDER_DATA_PATH = "/data/aircraft.json"
-RECEIVER_DATA_PATH = "/data/receiver.json"
-BOARD_URL = "http://matrix-driver.local"
 
 Plane = namedtuple("Plane", [
     "flightNum", "distance", "altitude", "aircraft", "airline",
@@ -111,43 +99,31 @@ def show_message(board, message, duration=None, timings=None):
         board.send_marquee(params, payload_hex, timings=timings)
     if duration is not None:
         time.sleep(duration)
+    return frame
 
 
 def display_flight_once(board, message, display_duration=0):
     print(message)
     try:
+        board.send_heartbeat(True)
         show_message(board, message, display_duration)
     except requests.RequestException as e:
         print("Board update failed:", e)
 
 
-def load_config():
-    key_config = configparser.ConfigParser()
-    key_config.read("keys.ini")
-    k = key_config["settings"]
-    config = {
-        "aeroapi_key": k.get("aeroApiKey", "").strip(),
-        "aeroapi_quota": k.get("aeroApiQuota", "").strip(),
-        "feeder_url": "http://" + k["localIp"] + FEEDER_DATA_PATH,
-        "location_url": "http://" + k["localIp"] + RECEIVER_DATA_PATH,
-        "board_url": k.get("boardUrl", BOARD_URL).strip() or BOARD_URL,
-    }
-    location_url = config["location_url"]
-    try:
-        response = requests.get(location_url, timeout=10)
-        response.raise_for_status()
-        receiver = response.json()
-        config["my_coords"] = (float(receiver["lat"]), float(receiver["lon"]))
-        print("Location is lat/lon:", config["my_coords"])
-        
-    except (requests.RequestException, KeyError, TypeError, ValueError) as e:
-        raise RuntimeError("Could not read receiver location from feeder") from e
-    return config
+def one_off_duration(now, settings):
+    # A 30-second display can cross only one minute boundary, including midnight.
+    if not is_display_scheduled(now, settings):
+        return 0
+    next_minute = now.replace(second=0, microsecond=0) + datetime.timedelta(minutes=1)
+    if is_display_scheduled(next_minute, settings):
+        return 30
+    return min(30, (next_minute - now).total_seconds())
 
 
-def run_single_flight(callsign, board, feeder_session, feeder_url, my_coords, parser):
+def run_single_flight(callsign, board, feeder_session, feeder_url, my_coords, parser, settings):
     flight_run_time = datetime.datetime.now()
-    if not is_display_scheduled(flight_run_time):
+    if not is_display_scheduled(flight_run_time, settings):
         print("The display is outside its scheduled hours; one-off display skipped.")
         return 0
     try:
@@ -168,41 +144,20 @@ def run_single_flight(callsign, board, feeder_session, feeder_url, my_coords, pa
     if not callsign:
         parser.error("--flight requires a non-empty callsign")
 
-    aircraft_data = next(
-        (plane for plane in data.get("aircraft", [])
-         if (plane.get("flight") or "").strip().upper() == callsign),
-        None,
-    )
-
-    if aircraft_data is None:
-        print(f"{callsign} was not found in the current ADS-B feed.")
-        return 1
-    if any(aircraft_data.get(key) is None for key in ("lat", "lon", "alt_baro")):
-        print(f"{callsign} is in the feed but is missing position or altitude data.")
+    matches = parse_planes(data, my_coords, callsign=callsign)
+    if not matches:
+        print(f"No current, valid position and altitude for {callsign} in the ADS-B feed.")
         return 1
 
-    origin, destination = routes.lookup_route(
-        callsign, aircraft_data["lat"], aircraft_data["lon"],
-        aircraft_data.get("track"),
-    )
+    plane = matches[0]
+    origin, destination = routes.lookup_route(callsign, plane.lat, plane.lon, plane.track)
     origin, destination = routes.apply_overrides(origin, destination)
-    distance = round(geopy.distance.distance(
-        my_coords, (aircraft_data["lat"], aircraft_data["lon"])).nm, 1)
     message = Message(
-        callsign,
-        aircraft_data["alt_baro"],
-        aircraft_data.get("ownOp"),
-        aircraft_data.get("desc") or aircraft_data.get("t"),
-        origin,
-        destination,
-        aircraft_data.get("track"),
-        aircraft_data.get("r"),
-        distance,
-        aircraft_data.get("gs"),
-        aircraft_data.get("baro_rate"),
+        callsign, plane.altitude, plane.airline, plane.aircraft, origin, destination,
+        plane.track, plane.registration, plane.distance, plane.speed, plane.baro_rate,
     )
     flight_run_time = datetime.datetime.now()
-    if not is_display_scheduled(flight_run_time):
+    if not is_display_scheduled(flight_run_time, settings):
         print("The display schedule ended before the one-off flight was ready.")
         board.blank_screen()
         try:
@@ -211,14 +166,9 @@ def run_single_flight(callsign, board, feeder_session, feeder_url, my_coords, pa
             print("Board display power update failed:", e)
         return 0
 
-    display_end = datetime.datetime.combine(
-        flight_run_time.date(), DISPLAY_END_TIME
-    )
-    display_duration = min(
-        30, max(0, (display_end - flight_run_time).total_seconds())
-    )
+    display_duration = one_off_duration(flight_run_time, settings)
     display_flight_once(board, message, display_duration=display_duration)
-    if not is_display_scheduled(datetime.datetime.now()):
+    if not is_display_scheduled(datetime.datetime.now(), settings):
         board.blank_screen()
         try:
             board.set_display_power(False)
@@ -227,36 +177,59 @@ def run_single_flight(callsign, board, feeder_session, feeder_url, my_coords, pa
     return 0
 
 
-def parse_planes(data, my_coords):
+def valid_number(value):
+    try:
+        return type(value) in (int, float) and math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def parse_planes(data, my_coords, callsign=None):
     flight_data = []
-    for entry in data["aircraft"]:
-        if "lat" in entry and "alt_baro" in entry:
-            flight_num = (entry.get("flight") or "").strip()
-            if not flight_num:
-                flight_num = (entry.get("r") or "").strip()
+    for entry in data.get("aircraft", []):
+        if not isinstance(entry, dict):
+            continue
+        if any(entry.get(k) is not None and not isinstance(entry[k], str)
+               for k in ("flight", "r", "desc", "t", "ownOp")):
+            continue
+        flight_num = (entry.get("flight") or "").strip()
+        if callsign and flight_num.upper() != callsign:
+            continue
 
-            data_coords = (entry["lat"], entry["lon"])
-            distance = round(geopy.distance.distance(my_coords, data_coords).nm, 1)
-            aircraft = entry.get("desc") or entry.get("t")
-            airline = entry.get("ownOp")
+        age = entry.get("seen_pos", 0)
+        if not valid_number(age) or not 0 <= age <= MAX_POSITION_AGE_SECONDS:
+            continue
+        lat, lon = entry.get("lat"), entry.get("lon")
+        if not (valid_number(lat) and -90 <= lat <= 90
+                and valid_number(lon) and -180 <= lon <= 180):
+            continue
+        altitude = entry.get("alt_baro")
+        if altitude != "ground" and not valid_number(altitude):
+            continue
+        if any(entry.get(k) is not None and not valid_number(entry[k])
+               for k in ("track", "gs", "baro_rate")):
+            continue
 
-            flight_data.append(Plane(
-                flight_num, distance, entry["alt_baro"], aircraft, airline,
-                data_coords[0], data_coords[1], entry.get("track"),
-                entry.get("r"), entry.get("gs"), entry.get("baro_rate"),
-            ))
+        distance = geopy.distance.distance(my_coords, (lat, lon)).nm
+        flight_data.append(Plane(
+            flight_num or (entry.get("r") or "").strip(), distance, altitude,
+            entry.get("desc") or entry.get("t"), entry.get("ownOp"),
+            lat, lon, entry.get("track"), entry.get("r"), entry.get("gs"),
+            entry.get("baro_rate"),
+        ))
     return flight_data
 
 
-def push_incremental_update(board, frame, signature, last_signature, timings):
+def push_incremental_update(board, message, signature, last_signature, timings):
     if (
         last_signature is None
         or signature[1] != last_signature[1]
         or signature[6:] != last_signature[6:]
     ):
-        board.send_frame(frame, preserve_marquee=True, timings=timings)
-        return
+        # A full frame clears old scrolling masks, including long-to-short changes.
+        return show_message(board, message, timings=timings)
 
+    frame = renderer.render(message, timings=timings)
     flight_line_changed = (
         signature[0] != last_signature[0]
         or signature[2] != last_signature[2]
@@ -276,6 +249,27 @@ def push_incremental_update(board, frame, signature, last_signature, timings):
         board.send_region(frame, route_box, timings=timings)
     elif flight_line_changed or altitude_heading_changed:
         board.send_dynamic_region(frame, top_box, timings=timings)
+    return frame
+
+
+def clear_flight(board):
+    try:
+        board.set_alert_border(False, False)
+    except requests.RequestException as exc:
+        print("Could not clear alert border:", exc)
+        board.blank_screen()
+        return False
+    return board.blank_screen()
+
+
+def shutdown_board(board):
+    try:
+        clear_flight(board)
+        board.set_display_power(False)
+    except requests.RequestException as exc:
+        print("Could not power down display:", exc)
+    finally:
+        board.session.close()
 
 
 def main():
@@ -291,30 +285,58 @@ def main():
     )
     args = parser.parse_args()
 
-    config = load_config()
-    aeroapi_key = config["aeroapi_key"]
-    aeroapi_quota = config["aeroapi_quota"]
-    feeder_url = config["feeder_url"]
-    my_coords = config["my_coords"]
-    board_url = config["board_url"]
-
-    board = board_module.BoardClient(board_url, width=renderer.W, height=renderer.H)
+    tracker_settings = web_server.TrackerSettings()
     feeder_session = requests.Session()
+    if args.blank or args.flight:
+        values = tracker_settings.get()
+        if not values["matrixHost"] or (args.flight and not connections.ready(values)):
+            parser.error("Configure the required devices in Connections first")
+        board = board_module.BoardClient(connections.board_url(values), renderer.W, renderer.H)
+        if args.blank:
+            return 0 if board.blank_screen() else 1
+        try:
+            coords = connections.location(values)
+        except (OSError, KeyError, TypeError, ValueError, OverflowError):
+            parser.error("Could not read receiver location from feeder")
+        renderer.init_font()
+        routes.init()
+        return run_single_flight(args.flight, board, feeder_session,
+                                 connections.feeder_url(values) + "/aircraft.json", coords, parser, values)
 
-    if args.blank:
-        if board.blank_screen():
-            print("Board blanked.")
-            return 0
+    tracker_state = web_server.TrackerState()
+    tracker_settings.startup()
+    sys.stdout = web_server.Tee(web_server.log_sink, sys.stdout)
+
+    try:
+        server = web_server.start_in_background(
+            port=WEB_PORT,
+            tracker_state=tracker_state,
+            tracker_settings=tracker_settings,
+        )
+    except OSError as e:
+        print(f"Web UI failed to start on port {WEB_PORT}: {e}")
         return 1
 
-    renderer.init_font()
-    routes.init()
+    previous = signal.signal(signal.SIGTERM, lambda *_: tracker_state.request_shutdown())
+    try:
+        with ExitStack() as cleanup:
+            cleanup.callback(feeder_session.close)
+            cleanup.callback(server.server_close)
+            cleanup.callback(server.shutdown)
+            board_cleanup = cleanup.enter_context(ExitStack())
+            track(tracker_state, tracker_settings, feeder_session, board_cleanup)
+    except KeyboardInterrupt:
+        print("Stopping tracker.")
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+    return 0
 
-    if args.flight:
-        return run_single_flight(
-            args.flight, board, feeder_session, feeder_url, my_coords, parser
-        )
 
+def track(tracker_state, tracker_settings, feeder_session, board_cleanup):
+    board = None
+    feeder_url = None
+    my_coords = None
+    routes_loaded = False
     displayed_flight_key = None
     last_display_signature = None
     alert_state = None
@@ -325,25 +347,9 @@ def main():
     stopped_initialized = False
     stopped_announced = False
     scheduled_paused_announced = False
-    tracker_state = web_server.TrackerState()
-    tracker_settings = web_server.TrackerSettings()
-    autostart = tracker_settings.get().get("trackingAutostart", True)
-    tracker_settings.update({"trackingActive": autostart})
-    if autostart:
-        tracker_state.wake()
-    sys.stdout = web_server.Tee(web_server.log_sink, sys.stdout)
-
-    try:
-        web_server.start_in_background(
-            board_url,
-            port=WEB_PORT,
-            tracker_state=tracker_state,
-            tracker_settings=tracker_settings,
-        )
-    except OSError as e:
-        print(f"Web UI failed to start on port {WEB_PORT}: {e}")
-
-    while True:
+    failed_since = None
+    cleared = False
+    while not tracker_state.shutdown_requested.is_set():
         iteration_started = time.monotonic()
         timings = {
             "route": 0.0,
@@ -371,25 +377,55 @@ def main():
         display_scheduled = is_display_scheduled(current_time, current_settings)
         chime_scheduled = is_chime_scheduled(current_time, current_settings)
 
-        if not current_settings["trackingActive"]:
-            if display_power_active:
+        if not current_settings["trackingActive"] or not display_scheduled:
+            tracker_state.set_preview(None)
+            tracker_state.set_feeder_error(None)
+            failed_since = None
+            cleared = False
+
+        if not connections.ready(current_settings):
+            tracker_state.wait(1)
+            continue
+
+        next_board = connections.board_url(current_settings)
+        next_feed = connections.feeder_url(current_settings) + "/aircraft.json"
+        if board is None or board.base_url != next_board or feeder_url != next_feed:
+            if board is not None:
+                board_cleanup.close()
+            board = board_module.BoardClient(next_board, renderer.W, renderer.H)
+            board_cleanup.callback(shutdown_board, board)
+            tracker_state.scroll_speed = None
+            tracker_state.set_preview(None)
+            failed_since = None
+            cleared = False
+            tracker_state.set_feeder_error(None)
+            feeder_url = next_feed
+            my_coords = None
+            display_power_active = None
+            stopped_initialized = not current_settings["trackingActive"]
+            displayed_flight_key = last_display_signature = alert_state = None
+            aeroapi_routes.clear()
+            aeroapi_alert_active = False
+        aeroapi_key = current_settings["aeroApiKey"]
+        aeroapi_quota = current_settings["aeroApiQuota"]
+
+        stopped = not current_settings["trackingActive"]
+        if (stopped or not display_scheduled) and (
+            display_power_active or (stopped and not stopped_initialized)
+        ):
+            with tracker_state.board_lock:
                 try:
-                    board.blank_screen()
+                    clear_flight(board)
                     board.set_display_power(False)
                 except requests.RequestException as e:
                     print("Board display power update failed:", e)
-                display_power_active = False
-                stopped_initialized = True
-                displayed_flight_key = None
-                last_display_signature = None
-                alert_state = None
-            elif not stopped_initialized:
-                try:
-                    board.blank_screen()
-                    board.set_display_power(False)
-                except requests.RequestException as e:
-                    print("Board display power update failed:", e)
-                stopped_initialized = True
+            display_power_active = False
+            stopped_initialized = True
+            displayed_flight_key = last_display_signature = alert_state = None
+            aeroapi_alert_active = False
+            tracker_state.set_border("off")
+
+        if stopped:
             if tracking_was_active:
                 print("Tracking stopped.")
                 tracking_was_active = False
@@ -403,17 +439,7 @@ def main():
             print("Tracking started.")
             tracking_was_active = True
 
-        if current_settings["trackingActive"] and not display_scheduled:
-            if display_power_active:
-                try:
-                    board.blank_screen()
-                    board.set_display_power(False)
-                except requests.RequestException as e:
-                    print("Board display power update failed:", e)
-                display_power_active = False
-                displayed_flight_key = None
-                last_display_signature = None
-                alert_state = None
+        if not display_scheduled:
             if not scheduled_paused_announced:
                 print("Outside scheduled display hours; pausing.")
                 scheduled_paused_announced = True
@@ -422,8 +448,23 @@ def main():
 
         scheduled_paused_announced = False
 
+        if my_coords is None:
+            try:
+                my_coords = connections.location(current_settings)
+            except (OSError, KeyError, TypeError, ValueError, OverflowError):
+                tracker_state.set_feeder_error("Cannot read the receiver location.")
+                print("Could not read receiver location. Retrying in 5 seconds.")
+                tracker_state.wait(5)
+                continue
+        if not routes_loaded:
+            renderer.init_font()
+            routes.init()
+            routes_loaded = True
+            continue
+
         resumed = tracker_state.consume_resume()
         if resumed:
+            tracker_state.set_preview(None)
             displayed_flight_key = None
             last_display_signature = None
             alert_state = None
@@ -434,6 +475,11 @@ def main():
             board.send_heartbeat(display_scheduled)
         except requests.RequestException as e:
             print("Board heartbeat failed:", e)
+            tracker_state.set_preview(None)
+            display_power_active = None
+            alert_state = None
+            tracker_state.wait(max(1, refresh_interval_seconds))
+            continue
         timings["heartbeat_post"] = time.monotonic() - heartbeat_started
 
         if paused:
@@ -459,20 +505,47 @@ def main():
             timings["power_post"] = time.monotonic() - power_started
 
         fetch_started = time.monotonic()
+        timeout = 10
+        if failed_since is not None and not cleared:
+            # Keep a retry from blocking past the display's grace period.
+            timeout = min(timeout, FEED_GRACE_SECONDS - (fetch_started - failed_since))
+        if timeout <= 0:
+            timeout = 10
+            with tracker_state.board_lock:
+                if not tracker_state.is_paused():
+                    cleared = clear_flight(board)
+                    tracker_state.set_preview(None)
+                    displayed_flight_key = last_display_signature = alert_state = None
+                    aeroapi_alert_active = False
         try:
-            response = feeder_session.get(feeder_url, timeout=10)
+            response = feeder_session.get(feeder_url, timeout=timeout)
             response.raise_for_status()
             data = response.json()
-        except (requests.RequestException, ValueError) as e:
-            print("Could not read aircraft feeder:", e)
-            tracker_state.wait(
-                max(0, refresh_interval_seconds - (time.monotonic() - iteration_started))
-            )
+            if not isinstance(data, dict) or not isinstance(data.get("aircraft"), list):
+                raise ValueError("Invalid aircraft feed")
+            timestamp = float(data["now"])
+            if not math.isfinite(timestamp) or abs(time.time() - timestamp) > FEED_GRACE_SECONDS:
+                raise ValueError("Aircraft timestamp is stale or clocks disagree")
+            fetch_seconds = time.monotonic() - fetch_started
+            scan_started = time.monotonic()
+            flight_data = parse_planes(data, my_coords)
+        except (requests.RequestException, ValueError, TypeError, KeyError, OverflowError) as e:
+            tracker_state.set_feeder_error("No fresh aircraft data received.")
+            if failed_since is None:
+                print("Could not read aircraft feeder:", e)
+                failed_since = fetch_started
+            remaining = FEED_GRACE_SECONDS - (time.monotonic() - failed_since)
+            retry = min(refresh_interval_seconds, 5)
+            if remaining > 0:
+                retry = min(retry, remaining)
+            elif not cleared and fetch_started - failed_since < FEED_GRACE_SECONDS:
+                retry = 0
+            tracker_state.wait(retry)
             continue
-        fetch_seconds = time.monotonic() - fetch_started
+        tracker_state.set_feeder_error(None)
+        failed_since = None
+        cleared = False
 
-        scan_started = time.monotonic()
-        flight_data = parse_planes(data, my_coords)
         selected_plane = None
         closest = min(flight_data, key=lambda plane: plane.distance, default=None)
         nearby = closest is not None and closest.distance <= alert_distance_nm
@@ -484,7 +557,7 @@ def main():
         ) if displayed_flight_key is not None else None
 
         if closest is not None:
-            print(datetime.datetime.fromtimestamp(data["now"]).strftime("%Y-%m-%d %I:%M:%S %p\n"))
+            print(datetime.datetime.fromtimestamp(timestamp).strftime("%Y-%m-%d %I:%M:%S %p\n"))
             print(closest)
 
             if show_all_flights:
@@ -518,31 +591,6 @@ def main():
 
         border_active = nearby and display_scheduled
         high_altitude_alert = border_active and high_altitude_alert
-        if (
-            aeroapi_enabled
-            and border_active
-            and not high_altitude_alert
-            and not aeroapi_alert_active
-        ):
-            aeroapi_started = time.monotonic()
-            try:
-                if selected_plane is not None:
-                    route_key = flight_key(selected_plane)
-                    if route_key not in aeroapi_routes:
-                        aeroapi_route = aeroapi.lookup_route_if_allowed(
-                            aeroapi_key,
-                            aeroapi_quota,
-                            selected_plane.flightNum,
-                            selected_plane.registration,
-                        )
-                        if aeroapi_route is not None:
-                            aeroapi_routes[route_key] = aeroapi_route
-            except (requests.RequestException, ValueError) as e:
-                print("AeroAPI lookup failed:", e)
-            timings["aeroapi_lookup"] = time.monotonic() - aeroapi_started
-        aeroapi_alert_active = (
-            aeroapi_enabled and border_active and not high_altitude_alert
-        )
 
         alert_started = time.monotonic()
         next_alert_state = (
@@ -563,7 +611,35 @@ def main():
                     print("Board proximity alert failed:", e)
                 else:
                     alert_state = next_alert_state
+                    tracker_state.set_border(alert_state)
         timings["alert_post"] = time.monotonic() - alert_started
+
+        if (
+            aeroapi_enabled
+            and border_active
+            and not high_altitude_alert
+            and not aeroapi_alert_active
+        ):
+            aeroapi_started = time.monotonic()
+            try:
+                if selected_plane is not None:
+                    route_key = flight_key(selected_plane)
+                    if route_key not in aeroapi_routes:
+                        aeroapi_route = aeroapi.lookup_route_if_allowed(
+                            aeroapi_key,
+                            aeroapi_quota,
+                            selected_plane.flightNum,
+                            selected_plane.registration,
+                            report=tracker_settings.record_usage,
+                        )
+                        if aeroapi_route is not None:
+                            aeroapi_routes[route_key] = aeroapi_route
+            except (requests.RequestException, ValueError) as e:
+                print("AeroAPI lookup failed:", e)
+            timings["aeroapi_lookup"] = time.monotonic() - aeroapi_started
+        aeroapi_alert_active = (
+            aeroapi_enabled and border_active and not high_altitude_alert
+        )
 
         display_started = time.monotonic()
         if paused:
@@ -602,24 +678,27 @@ def main():
                     try:
                         if restart_marquee:
                             print("\nGathering info on flight", flight_num)
-                            show_message(board, message, timings=timings)
+                            frame = show_message(board, message, timings=timings)
+                            tracker_state.set_preview(frame, board.marquee)
                             displayed_flight_key = flight_key(selected_plane)
                             last_display_signature = renderer.display_signature(message)
                         else:
                             signature = renderer.display_signature(message)
                             if signature != last_display_signature:
-                                frame = renderer.render(message, timings=timings)
-                                push_incremental_update(
-                                    board, frame, signature, last_display_signature, timings
+                                frame = push_incremental_update(
+                                    board, message, signature, last_display_signature, timings
                                 )
+                                tracker_state.set_preview(frame, board.marquee)
                                 last_display_signature = signature
                     except requests.RequestException as e:
                         print("Board update failed:", e)
+                        tracker_state.set_preview(None)
                         displayed_flight_key = None
                         last_display_signature = None
         elif display_scheduled and (last_display_signature is not None or resumed):
             with tracker_state.board_lock:
                 if not tracker_state.is_paused() and board.blank_screen():
+                    tracker_state.set_preview(None)
                     displayed_flight_key = None
                     last_display_signature = None
         elif not display_scheduled:

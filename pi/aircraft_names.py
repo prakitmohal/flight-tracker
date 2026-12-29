@@ -3,7 +3,7 @@ AIRCRAFT_NAMES_TO_STRIP = [
     "BOMBARDIER Regional Jet",
     "EMBRAER",
     "(long wing)",
-    "(short wing)"
+    "(short wing)",
     "BOEING",
     "AIRBUS ",
     "BOMBARDIER ",

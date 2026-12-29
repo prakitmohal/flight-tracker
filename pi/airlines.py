@@ -29,7 +29,12 @@ AIRLINES = _load_airlines()
 
 def _load_reglist():
     filename = Path(__file__).with_name("reglist.csv")
-    with filename.open(encoding="utf-8-sig", newline="") as csv_file:
+    try:
+        csv_file = filename.open(encoding="utf-8-sig", newline="")
+    except FileNotFoundError:
+        return {}
+
+    with csv_file:
         return {
             row["reg"].strip().upper(): {
                 "operator": (row.get("operator") or "").strip().upper(),

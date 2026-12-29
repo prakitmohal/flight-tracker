@@ -11,43 +11,36 @@
 <aside class="sidebar" id="sidebar-container"></aside>
 
   <main class="content">
-    <div class="container">
+    <div class="container dashboard">
       <header class="page-header">
         <h1>Dashboard</h1>
         <p>Start, stop, and monitor flight tracking.</p>
       </header>
 
-      <div class="banner" id="banner">
-        <span class="dot"></span>
+      <section class="card overview">
         <div>
-          <div class="main">Connecting...</div>
-          <div class="sub"></div>
+          <div class="card-title"><h2>Matrix preview</h2>
+            <span class="value-badge">128 &times; 64</span>
+          </div>
+          <div class="matrix">
+            <canvas id="matrixFrame" width="128" height="64" role="img" hidden aria-label="Latest flight frame sent by the Pi"></canvas>
+            <span id="matrixEmpty">Waiting for the tracker...</span>
+          </div>
         </div>
-      </div>
-
-      <div class="pause-banner" id="pauseBanner" hidden>
-        <div>
-          <div class="main">Tracking paused</div>
-          <div class="sub" id="pauseText">Live flight updates are paused.</div>
-        </div>
-        <button class="btn btn-primary" onclick="resumeTracking()">Resume tracking</button>
-      </div>
-
-      <div class="notice-inline" id="actionNotice" hidden></div>
-
-      <section class="card">
-        <div class="card-title">
-          <h2>Tracking</h2>
-          <span class="value-badge" id="trackingBadge">—</span>
-        </div>
-        <p class="card-desc" id="trackingDesc">Loading...</p>
-        <div class="btn-group">
-          <button type="button" class="btn btn-primary" id="startBtn" onclick="setTracking(true)">Start tracking</button>
-          <button type="button" class="btn" id="stopBtn" onclick="setTracking(false)">Stop tracking</button>
-          <button type="button" class="btn" style="background:#dc2626;border-color:#dc2626;color:#fff" onclick="endProgram()">End Program</button>
+        <div class="tracking-panel">
+          <div class="banner" id="banner" role="status">
+            <span class="dot"></span>
+            <div><div class="main">Connecting...</div><div class="sub"></div></div>
+          </div>
+          <div class="btn-group">
+            <button type="button" class="btn btn-primary" id="startBtn" disabled onclick="setTracking(true)">Start tracking</button>
+            <button type="button" class="btn" id="stopBtn" disabled onclick="setTracking(false)">Stop tracking</button>
+          </div>
+          <p id="scheduleDesc"></p>
         </div>
       </section>
-
+      <div class="notice-inline" id="actionNotice" role="status" hidden></div>
+      <div class="settings-grid">
       <section class="card">
         <div class="card-title">
           <h2>Tracking Autostart</h2>
@@ -90,21 +83,10 @@
         </div>
       </section>
 
+      </div>
       <section class="card">
-        <div class="card-title">
-          <h2>Display schedule</h2>
-        </div>
-        <p class="card-desc" id="scheduleDesc">Loading...</p>
-        <div class="setting-meta">
-          <span>The display only updates during today's window.</span>
-        </div>
-      </section>
-
-      <section class="card">
-        <div class="card-title">
-          <h2>Per-Day Display & Chime Schedule</h2>
-        </div>
-        <p class="card-desc">Set display and chime quiet hours for each day (Sunday-Saturday). The chime only sounds while the display is scheduled ON; it is silent whenever the display is off.</p>
+        <div class="card-title"><h2>Weekly schedule</h2></div>
+        <p class="card-desc">Use the Pi&rsquo;s local time. Leave quiet hours empty to allow chimes throughout the display window.</p>
         <div id="dayScheduleContainer"></div>
       </section>
     </div>
@@ -113,14 +95,6 @@
 
 <script src="/nav.js"></script>
 <script>
-const WHAT = {blank:'nothing drawn', color:'a solid color', image:'an image', flight:'flight info'};
-const PAUSE_WHY = {
-  image: 'Showing test image — live flight updates are paused.',
-  color: 'Showing solid color — live flight updates are paused.',
-  blank: 'Screen blanked from Test — live flight updates are paused.',
-  manual: 'Live flight updates are paused.'
-};
-
 const el = id => document.getElementById(id);
 
 function fmtTime12(t){
@@ -133,19 +107,94 @@ function fmtTime12(t){
   return h + ':' + m + ' ' + ampm;
 }
 
-function setConn(cls, label){
-  const pill = el('connPill');
-  pill.className = 'conn-pill ' + cls;
-  el('connText').textContent = label;
+
+const panel = el('matrixFrame');
+const ctx = panel.getContext('2d');
+let frameVersion = null, marqueeVersion = -1;
+let strips = [], speed = 20, animation = 0, startTime = 0, inset = 0;
+
+function unpackMarquee(payload){
+  if (!payload) return [];
+  const [sizes, hex] = payload;
+  const bytes = Uint8Array.from(hex.match(/../g), byte => parseInt(byte, 16));
+  let offset = 0;
+  const rows = [];
+  for (const key of ['a', 'c']) {
+    const width = sizes[key+'w'], height = sizes[key+'h'], top = sizes[key+'t'];
+    if (!width) continue;
+    const strip = document.createElement('canvas');
+    strip.width = width;
+    strip.height = height;
+    const pen = strip.getContext('2d');
+    pen.fillRect(0, 0, width, height);
+    pen.fillStyle = 'white';
+    const stride = Math.ceil(width / 8);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (bytes[offset + y * stride + (x >> 3)] & (128 >> (x % 8))) pen.fillRect(x, y, 1, 1);
+      }
+    }
+    offset += stride * height;
+    rows.push({strip, top});
+  }
+  return rows;
 }
 
-function updatePauseBanner(t){
-  const paused = !!(t && t.paused);
-  el('pauseBanner').hidden = !paused;
-  if (paused) {
-    el('pauseText').textContent = PAUSE_WHY[t.reason] || PAUSE_WHY.manual;
+function scrollNames(now){
+  const pixels = Math.floor(Math.max(0, now - startTime) * speed / 1000);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(inset, inset, panel.width - 2 * inset, panel.height - 2 * inset);
+  ctx.clip();
+  for (const {strip, top} of strips) {
+    for (let x = 2 - (pixels % strip.width) - strip.width; x < panel.width; x += strip.width) {
+      ctx.drawImage(strip, x, top);
+    }
   }
-  return paused;
+  ctx.restore();
+  if (strips.length) animation = requestAnimationFrame(scrollNames);
+}
+
+function showPreview(version, message, tracker){
+  const empty = el('matrixEmpty');
+  if (!version) {
+    cancelAnimationFrame(animation);
+    frameVersion = null;
+    marqueeVersion = -1;
+    panel.hidden = true;
+    empty.hidden = false;
+    empty.textContent = message;
+    return;
+  }
+  if (tracker.scrollSpeed && speed !== tracker.scrollSpeed) {
+    const now = performance.now();
+    startTime = now - (now - startTime) * speed / tracker.scrollSpeed;
+    speed = tracker.scrollSpeed;
+  }
+  if (frameVersion === version && marqueeVersion === tracker.marqueeVersion) return;
+  frameVersion = version;
+  const image = new Image();
+  image.onload = () => {
+    if (frameVersion !== version) return;
+    cancelAnimationFrame(animation);
+    if (marqueeVersion !== tracker.marqueeVersion) {
+      strips = unpackMarquee(tracker.marquee);
+      marqueeVersion = tracker.marqueeVersion;
+      startTime = performance.now();
+      if (strips.length && !tracker.scrollSpeed) {
+        fetch('/config').then(r => r.json()).then(c => { if (c.scrollSpeed) speed = c.scrollSpeed; }).catch(() => {});
+      }
+    }
+    inset = ['normal', 'high_altitude'].includes(tracker.border) ? 1 : 0;
+    ctx.drawImage(image, 0, 0);
+    scrollNames(performance.now());
+    panel.hidden = false;
+    empty.hidden = true;
+  };
+  image.onerror = () => {
+    if (frameVersion === version) showPreview(null, 'Waiting for a frame...');
+  };
+  image.src = '/preview.png?v=' + version;
 }
 
 function showNotice(text){
@@ -155,10 +204,9 @@ function showNotice(text){
 }
 
 async function refresh(){
-  const [t, data, s] = await Promise.all([
-    fetch('/tracker').then(r => r.ok ? r.json() : null).catch(() => null),
-    fetch('/settings').then(r => r.ok ? r.json() : null).catch(() => null),
-    fetch('/status').then(r => r.ok ? r.json() : null).catch(() => null)
+  const [t, data] = await Promise.all([
+    fetch('/tracker?marquee=' + marqueeVersion).then(r => r.ok ? r.json() : null).catch(() => null),
+    fetch('/settings').then(r => r.ok ? r.json() : null).catch(() => null)
   ]);
 
   if (!t || !data) {
@@ -166,73 +214,38 @@ async function refresh(){
     b.className = 'banner';
     b.querySelector('.main').textContent = "Can't reach the tracker";
     b.querySelector('.sub').textContent = 'Check that the Flight Tracker script is running.';
-    setConn('', 'Offline');
+    setConn('st-off', 'Offline');
+    showPreview(null, 'Tracker offline');
+    el('startBtn').disabled = el('stopBtn').disabled = true;
     return;
   }
 
+  const s = data.configured && t.trackingActive
+    ? await fetch('/status').then(r => r.ok ? r.json() : null).catch(() => null)
+    : null;
   applyAutostartUI(data.values, data.defaults);
 
-  const tracking = !!t.trackingActive;
-  const paused = updatePauseBanner(t);
-
-  if (t.standalone) {
-    el('banner').className = 'banner';
-    el('banner').querySelector('.main').textContent = 'Standalone web UI';
-    el('banner').querySelector('.sub').textContent = 'Tracking is controlled by flight-tracker.py, not this page.';
-    setConn('', 'Standalone');
-    el('trackingBadge').textContent = tracking ? 'Enabled' : 'Disabled';
-    el('trackingDesc').textContent = 'No tracker loop is running in this mode.';
-    el('startBtn').disabled = true;
-    el('stopBtn').disabled = true;
-  } else if (!tracking) {
-    el('banner').className = 'banner st-off';
-    el('banner').querySelector('.main').textContent = 'Tracking stopped';
-    el('banner').querySelector('.sub').textContent = 'Press Start tracking to resume monitoring.';
-    setConn('st-off', 'Stopped');
-  } else if (paused) {
-    el('banner').className = 'banner st-blank';
-    el('banner').querySelector('.main').textContent = 'Tracking paused';
-    el('banner').querySelector('.sub').textContent = PAUSE_WHY[t.reason] || PAUSE_WHY.manual;
-    setConn('st-blank', 'Paused');
-  } else if (!s) {
-    el('banner').className = 'banner';
-    el('banner').querySelector('.main').textContent = 'Tracking active';
-    el('banner').querySelector('.sub').textContent = 'Board unreachable; the tracker is still running.';
-    setConn('', 'Offline');
-  } else if (!s.on) {
-    el('banner').className = 'banner st-blank';
-    el('banner').querySelector('.main').textContent = 'Tracking active';
-    el('banner').querySelector('.sub').textContent = 'Display is off (check power or schedule).';
-    setConn('st-off', 'Display off');
-  } else if (s.mode === 'blank') {
-    el('banner').className = 'banner st-blank';
-    el('banner').querySelector('.main').textContent = 'Tracking active';
-    el('banner').querySelector('.sub').textContent = 'Display is on but blank.';
-    setConn('st-blank', 'Standby');
-  } else {
-    el('banner').className = 'banner st-live';
-    el('banner').querySelector('.main').textContent = 'Tracking active';
-    el('banner').querySelector('.sub').textContent = 'Showing ' + (WHAT[s.mode] || s.mode);
-    setConn('st-live', 'Live');
+  const {trackingActive: tracking, paused} = t;
+  const [state, label, detail] = trackerStatus(t, s);
+  const banner = el('banner');
+  banner.className = 'banner ' + state;
+  banner.querySelector('.main').textContent = label;
+  banner.querySelector('.sub').textContent = detail;
+  if (!data.configured) {
+    banner.querySelector('.sub').innerHTML = 'Set up your devices in <a href="/connections">Connections</a>.';
   }
-
-  if (!t.standalone) {
-    el('trackingBadge').textContent = paused ? 'Paused' : (tracking ? 'Active' : 'Stopped');
-    el('trackingDesc').textContent = tracking
-      ? (paused ? 'Live updates are paused. Resume to continue monitoring the feed.' : 'Monitoring the ADS-B feeder and updating the display.')
-      : 'The tracker loop is stopped. Start it to monitor the feed and update the display.';
-
-    const startBtn = el('startBtn');
-    startBtn.disabled = tracking && !paused;
-    startBtn.textContent = paused ? 'Resume tracking' : 'Start tracking';
-    el('stopBtn').disabled = !tracking;
-  }
+  setConn(state, label);
+  showPreview(state === 'st-live' ? t.preview : null, label === 'Standby' ? 'Waiting for aircraft' : label, t);
+  el('startBtn').disabled = t.standalone || !data.configured || (tracking && !paused);
+  el('startBtn').textContent = paused ? 'Resume tracking' : 'Start tracking';
+  el('stopBtn').disabled = t.standalone || !tracking;
 
   const v = data.values;
   const day = new Date().getDay();
-  const start = fmtTime12(v['dispStart_' + day] || '09:00');
-  const end = fmtTime12(v['dispEnd_' + day] || '21:00');
-  el('scheduleDesc').textContent = "Today's display window is " + start + ' to ' + end + '.';
+  const start = v['dispStart_' + day], end = v['dispEnd_' + day];
+  el('scheduleDesc').textContent = start && end && start !== end
+    ? 'Today from ' + fmtTime12(start) + ' to ' + fmtTime12(end)
+    : 'Display off today';
 }
 
 async function setTracking(active){
@@ -247,71 +260,57 @@ async function setTracking(active){
   } catch (err) {
     showNotice('Could not change tracking state: ' + (err.message || err));
   } finally {
-    btn.disabled = false;
+    await refresh();
   }
 }
 
 const boardDefaults = {volume: 25};
 
-function syncVolumePreview(v){
-  document.getElementById('volInput').value = v;
-  document.getElementById('volval').textContent = v + '%';
-  updateVolumeReset();
+function syncVolumePreview(value){
+  const volume = Math.max(0, Math.min(100, Math.round(Number(value))));
+  el('vol').value = volume;
+  el('volInput').value = volume;
+  el('volval').textContent = volume + '%';
+  el('chimeReset').hidden = volume === boardDefaults.volume;
 }
 
-function setVolume(v){
-  const num = Number(v);
-  if (!Number.isFinite(num)) return;
-  document.getElementById('vol').value = num;
-  document.getElementById('volval').textContent = num + '%';
-  fetch('/vol?v=' + num).catch(() => {});
-  updateVolumeReset();
-}
-
-function updateVolumeReset(){
-  document.getElementById('chimeReset').hidden = Number(document.getElementById('vol').value) === boardDefaults.volume;
+async function setVolume(value){
+  const query = value === undefined ? '' : '?v=' + Math.max(0, Math.min(100, Math.round(Number(value))));
+  try {
+    const response = await fetch('/vol' + query);
+    if (!response.ok) throw new Error();
+    syncVolumePreview(await response.text());
+  } catch {
+    showNotice('Could not reach the board for chime volume.');
+  }
 }
 
 function resetChime(){
-  document.getElementById('vol').value = boardDefaults.volume;
-  document.getElementById('volval').textContent = boardDefaults.volume + '%';
-  fetch('/vol?v=' + boardDefaults.volume).catch(() => {});
-  updateVolumeReset();
+  return setVolume(boardDefaults.volume);
 }
 
-fetch('/vol').then(r => {
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  return r.text();
-}).then(t => {
-  document.getElementById('vol').value = t;
-  document.getElementById('volval').textContent = t + '%';
-  updateVolumeReset();
-}).catch(() => {});
-
-function resumeTracking(){
-  showNotice('');
-  fetch('/tracker/resume', {method:'POST'})
-    .then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)))
-    .then(() => showNotice('Tracking resumed.'))
-    .catch(err => showNotice('Could not resume tracking: ' + err.message))
-    .then(refresh);
-}
+setVolume();
 
 const DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 
 function renderDaySchedule(data){
   const v = data.values;
   const container = document.getElementById('dayScheduleContainer');
-  let html = '<table style="width:100%;border-collapse:collapse"><thead><tr><th>Day</th><th>Display Start</th><th>Display End</th><th>Chime Quiet Start</th><th>Chime Quiet End</th></tr></thead><tbody>';
-  for(let i=0;i<7;i++){
-    html += `<tr><td>${DAYS[i]}</td>` +
-      `<td><input type="time" value="${v['dispStart_'+i]}" onchange="saveSetting('dispStart_${i}', this.value)"></td>` +
-      `<td><input type="time" value="${v['dispEnd_'+i]}" onchange="saveSetting('dispEnd_${i}', this.value)"></td>` +
-      `<td><input type="time" value="${v['chimeQuietStart_'+i]}" onchange="saveSetting('chimeQuietStart_${i}', this.value)"></td>` +
-      `<td><input type="time" value="${v['chimeQuietEnd_'+i]}" onchange="saveSetting('chimeQuietEnd_${i}', this.value)"></td></tr>`;
-  }
-  html += '</tbody></table>';
-  container.innerHTML = html;
+  const fields = [
+    ['dispStart', 'Display start'], ['dispEnd', 'Display end'],
+    ['chimeQuietStart', 'Quiet start'], ['chimeQuietEnd', 'Quiet end']
+  ];
+  const headings = fields.map(([, label]) => `<th scope="col">${label}</th>`).join('');
+  const rows = DAYS.map((day, i) => {
+    const cells = fields.map(([field, label]) => {
+      const key = field + '_' + i;
+      return `<td><label><span>${label}</span><input type="time" aria-label="${day} ${label}"
+        value="${v[key]}" onchange="saveSetting('${key}', this.value)"></label></td>`;
+    }).join('');
+    return `<tr><th scope="row">${day}</th>${cells}</tr>`;
+  }).join('');
+  container.innerHTML = `<table class="schedule"><thead><tr><th>Day</th>${headings}</tr></thead>
+    <tbody>${rows}</tbody></table>`;
 }
 
 let settingDefaults = {trackingAutostart: true};
@@ -329,21 +328,14 @@ function applyAutostartUI(values, defaults){
   document.getElementById('autostartReset').hidden = on === !!settingDefaults.trackingAutostart;
 }
 
-function saveSetting(key, rawValue){
-  let value = rawValue;
-  if (typeof rawValue === 'boolean') {
-    value = rawValue;
-  } else {
-    const num = Number(rawValue);
-    const isTimeString = typeof rawValue === 'string' && rawValue.includes(':');
-    if (Number.isFinite(num) && !isTimeString) value = num;
-  }
+function saveSetting(key, value){
+  // The time picker returns an empty string when the user clears a field.
   fetch('/settings', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({[key]: value})})
     .then(r => r.ok ? r.json() : null).then(d => {
-      if(!d) return;
-      renderDaySchedule(d);
+      if(!d) throw new Error();
+      showNotice('');
       applyAutostartUI(d.values, d.defaults);
-    }).catch(()=>{});
+    }).catch(() => showNotice('Could not save this setting.'));
 }
 
 function resetSetting(key){
@@ -358,14 +350,14 @@ function loadDaySchedule(){
 
 function send(cmd){ fetch('/do?c=' + cmd).then(refresh); }
 
-function endProgram(){
-  if (!confirm('End the program?')) return;
-  fetch('/shutdown', {method:'POST'}).finally(() => { window.location.reload(); });
+async function pollDashboard(){
+  try { await refresh(); }
+  finally { setTimeout(pollDashboard, 2000); }
 }
 
-refresh();
+pollDashboard();
 loadDaySchedule();
-setInterval(refresh, 2000);
+
 </script>
 </body>
 </html>

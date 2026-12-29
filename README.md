@@ -1,33 +1,60 @@
-# What is this?
+# Flight Tracker
 
-I wanted to create a board that would show me flights overhead and show me information about the flights. I live on a flight path and I hear planes overhead constantly, and I wanted to see a visual alert of the airline, aircraft, origin, and destination.
+I live on a flight path. Every time I heard a plane overhead I wanted to know which airline it was, what I was looking at and where it was going. So I built a board that tells me.
 
-My original plan was to do this the old school way, with a split-flap display, but I saw the price of a Vestaboard and thought: let me do a proof of concept first with an LED Matrix, which is MUCH cheaper and helps me see how well this code works.
+![Dashboard showing a sample flight and the 128×64 matrix preview](docs/screenshots/dashboard.png)
 
-I know there are quite a few projects where people have built something similar, and some kits where everything is built including the software (which is far slicker than this), but there's something about being able to customize this the way I want it to look.
+*Sample data with the generic jet icon. You can add your own airline logos.*
 
-## What did you end up buying/downloading
+My original plan was to do this the old school way, with a split-flap display. Then I saw the price of a Vestaboard and figured I'd try a MUCH cheaper proof of concept with an LED matrix first.
 
-There are two parts to this, the ADSB Feeder (which knows what's overhead) and the RGB Matrix. My RGB Matrix is nowhere near my Raspberry Pi so I bought a separate board, but if your feeder is near your matrix you can hook it up using a HUB75 Bonnet.
+There are some very slick kits out there. Half the fun for me was being able to customize what shows up and when the airport chime goes off.
 
-### ADSB Feeder
+## How it works
 
-ADSB is the protocol which all commercial flights use to broadcast their location, which is how I know there's a plane overhead (it's happening locally; no need for me to call an external API to get that info.) I'm a huge fan of https://adsb.im/ , because it has everything set up to feed Flightradar24 and FlightAware, amongst other services. I like those because feeding it gives you access to more of their data (specifically flight history, so you can see how delayed an upcoming flight could be based on trends). You'll need a supported Raspberry Pi or equivalent along with the ADSB dongle and antenna, this gives some decent info on what to look for: https://www.flightaware.com/adsb/piaware/build/ . ASDB.im also also provides a nice JSON file to use to determine the location of all airplanes it can see, which is the basis of the code to scan for aircraft overhead.
+My Raspberry Pi reads aircraft positions from my local ADS-B feeder, finds the closest aircraft and draws the display. It sends the image over Wi-Fi to an ESP32-S3, which drives the panel, scrolls long names and handles the border and chime. The Pi also serves the web interface.
 
-### RGB Matrix
+- See the airline, flight number, aircraft, route, distance, altitude, heading and speed.
+- Show the nearest aircraft all the time or light up only when a plane comes within your chosen radius.
+- Get a red border and optional chime for nearby flights, or a silent yellow border for high-altitude traffic.
+- Set display hours and quiet hours for each day, preview the board in a browser and update the ESP32 over Wi-Fi.
 
-Board: https://www.waveshare.com/esp32-s3-rgb-matrix.htm
-This has the benefit of coming with a speaker as well, which means I can play an airport chime when a plane arrives 
+**You can run this without an API key.** The Pi downloads [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data) for airline and route lookups. FlightAware AeroAPI is optional and off by default.
 
-128x64 RGB LED Matrix: https://www.aliexpress.us/item/3256806484698558.html
-It's tricky using AliExpress, you have to double and triple check the chips on the matrix itself to make sure it's compatible, fortunately at the time this one was working.
+## Getting started
 
-Power Supply: You need a Raspberry Pi 5 compatible power supply (5.1V / 5A, often labeled as 27W). The power coming out of the Waveshare is plenty to power the entire matrix if it's all lit up.
+1. Set up an ADS-B feeder that serves `/data/aircraft.json` and `/data/receiver.json` with receiver coordinates.
+2. [Flash the ESP32 and connect the matrix](esp32/README.md).
+3. [Install and start the Pi application](pi/README.md).
+4. Open `http://<pi-ip>:8090`, save and test the two devices in **Connections**, then click **Start tracking** on the dashboard.
 
-I know that Pimoroni and Adafruit sell similar components, but everything was out of stock when I ordered, hence me going this route. They're more expensive but you don't have to play the "will this combo work" guessing game nor wait for overseas shipping.
+## What did you end up buying?
 
-# FAQs
+### ADS-B feeder
+
+I use [adsb.im](https://adsb.im/). I like that it also lets me feed Flightradar24 and FlightAware. The [FlightAware receiver build guide](https://www.flightaware.com/adsb/piaware/build/) gives you an idea of what to look for in a Raspberry Pi, ADS-B dongle and antenna.
+
+### RGB matrix
+
+My display is nowhere near my Pi, so I went with a separate Wi-Fi board. This software expects the ESP32's HTTP interface. A HUB75 bonnet wired directly to a Pi would need a different display driver.
+
+- [Waveshare ESP32-S3-RGB-Matrix](https://www.waveshare.com/esp32-s3-rgb-matrix.htm) with a speaker for the airport chime.
+- [128×64 HUB75 RGB LED matrix](https://www.aliexpress.us/item/3256806484698558.html). Double and triple check the driver chips before ordering. This is the one that worked for me.
+- I use a Raspberry Pi 5 compatible power supply (5.1 V / 5 A, often labeled 27 W) and power my panel through the Waveshare board. Check the current requirements of your particular panel, especially at full brightness.
+
+Pimoroni and Adafruit sell similar components, but everything was out of stock when I ordered.
 
 ## How much of this is vibe coded?
 
-For what it's worth, I actually had the original JSON to flight info code hand written a few years ago but got stuck finding an API that would pull the actual route data. Turns out the code doesn't actually need one, I'm doing the same thing ADSB.im does, which is grab from https://github.com/vradarserver/standing-data 
+I actually wrote the original JSON-to-flight-info code by hand a few years ago. Then I got stuck trying to find an API that would pull route data. Turns out I could do most of that locally. The rest has had plenty of help along the way.
+
+## License and credits
+
+[MIT](LICENSE) for the original code and documentation. Have at it. If you make something cool out of my vibe-coded flight tracker, I'd love to see it.
+
+The MIT grant doesn't cover the following assets or third-party data.
+
+- The [7×13 bitmap font](pi/fonts/README.md) is public domain.
+- I generated the [fallback jet image](pi/airline-logos/jet-emoji.jpeg) with ChatGPT.
+- The [airport chime](esp32/chime.h) is a recording of four ascending notes. Its redistribution terms are unverified. [How to substitute your own sound](esp32/README.md#changing-the-chime-optional).
+- Standing data, additional airline logos and API data are supplied separately by their respective sources.

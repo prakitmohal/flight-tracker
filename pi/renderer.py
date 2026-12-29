@@ -4,7 +4,6 @@ import time
 from functools import lru_cache
 from pathlib import Path
 
-import requests
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 import aircraft_names
@@ -42,44 +41,14 @@ DYNAMIC_TEXT_X = min(
 )
 ROUTE_REGION_BOTTOM = ROUTE_Y + 7
 
-FONT_URL = "https://raw.githubusercontent.com/hzeller/rpi-rgb-led-matrix/f26333445a6efeeb328b1a2baf425a8e694b419d/fonts/7x13.bdf"
-FONT_PATH = Path.home() / ".cache" / "flight-tracker" / "7x13.bdf"
+FONT_PATH = Path(__file__).with_name("fonts") / "7x13.bdf"
 LOGO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "airline-logos")
 
-_font_pixel_size = None
 
-
+@lru_cache(maxsize=1)
 def init_font():
-    global _font_pixel_size
-    if not FONT_PATH.is_file():
-        response = requests.get(FONT_URL, timeout=15)
-        response.raise_for_status()
-        if not response.content.startswith(b"STARTFONT 2.1"):
-            raise ValueError(f"Unexpected font data from {FONT_URL}")
-        FONT_PATH.parent.mkdir(parents=True, exist_ok=True)
-        FONT_PATH.write_bytes(response.content)
-
-    pixel_size = None
-    with FONT_PATH.open(encoding="ascii") as font_file:
-        for line in font_file:
-            if line.startswith("PIXEL_SIZE "):
-                pixel_size = int(line.split()[1])
-                break
-    if pixel_size is None:
-        raise ValueError(f"BDF font has no PIXEL_SIZE property: {FONT_PATH}")
-    _font_pixel_size = pixel_size
-    font.cache_clear()
-
-
-@lru_cache(maxsize=16)
-def font(size):
-    if _font_pixel_size is None:
-        init_font()
-    load_size = _font_pixel_size or size
-    try:
-        return ImageFont.truetype(str(FONT_PATH), load_size)
-    except OSError as e:
-        raise OSError(f"Could not load display font {FONT_PATH} at {load_size}px") from e
+    """Load the bundled fixed-size bitmap font at its native height."""
+    return ImageFont.truetype(str(FONT_PATH), 13)
 
 
 @lru_cache(maxsize=128)
@@ -115,15 +84,6 @@ def load_logo(flight_num, registration=None):
         return box
 
     return None
-
-
-def fit_font(d, text, max_w, start=12, min_size=6):
-    # largest font size (up to `start`) at which the text fits max_w pixels
-    for size in range(start, min_size - 1, -1):
-        f = font(size)
-        if d.textlength(text, font=f) <= max_w:
-            return f
-    return font(min_size)
 
 
 # ---- Formatting helpers ----
@@ -192,22 +152,21 @@ def fmt_heading(track):
 def draw_route_line(d, origin, destination, speed, y):
     route = f"{origin}{ARROW_LOGO}{destination}" if origin else ""
     speed_text = fmt_speed(speed)
-    route_width = SPEED_X - ROUTE_X
-    if route and route_width > 0:
+    if route:
         d.text(
-            (ROUTE_X, y), route, font=fit_font(d, route, route_width),
+            (ROUTE_X, y), route, font=init_font(),
             fill="white", anchor="lm",
         )
     if speed_text:
         d.text(
             (SPEED_X, y), speed_text,
-            font=fit_font(d, speed_text, W - SPEED_X),
+            font=init_font(),
             fill="white", anchor="lm",
         )
 
 
 def draw_name(d, text, y):
-    f = fit_font(d, text, NAME_WIDTH)
+    f = init_font()
     text_width = d.textlength(text, font=f)
     if text_width <= NAME_WIDTH:
         d.text((64, y), text, font=f, fill="white", anchor="mm")
@@ -237,35 +196,25 @@ def render(m, timings=None):
     # Lines 1-3: right of the logo
     flight = airlines.display_flight(m.flightNum, m.registration)
     distance = fmt_distance(m.distance)
-    flight_width = DISTANCE_X - FLIGHT_NUMBER_X
-    distance_width = W - 2 - DISTANCE_X
     d.text(
         (FLIGHT_NUMBER_X, FLIGHT_NUMBER_Y), flight,
-        font=fit_font(d, flight, flight_width), fill="white", anchor="lm",
+        font=init_font(), fill="white", anchor="lm",
     )
     d.text(
         (DISTANCE_X, FLIGHT_NUMBER_Y), distance,
-        font=fit_font(d, distance, distance_width), fill="white", anchor="lm",
+        font=init_font(), fill="white", anchor="lm",
     )
 
     alt = fmt_alt(m.altitude, m.baro_rate)
     heading = fmt_heading(m.track)
+    d.text(
+        (ALTITUDE_X, ALTITUDE_HEADING_Y), alt,
+        font=init_font(), fill="white", anchor="lm",
+    )
     if heading:
-        altitude_width = HEADING_X - ALTITUDE_X
-        heading_width = W - 2 - HEADING_X
-        d.text(
-            (ALTITUDE_X, ALTITUDE_HEADING_Y), alt,
-            font=fit_font(d, alt, altitude_width), fill="white", anchor="lm",
-        )
         d.text(
             (HEADING_X, ALTITUDE_HEADING_Y), heading,
-            font=fit_font(d, heading, heading_width), fill="white", anchor="lm",
-        )
-    else:
-        altitude_width = W - 2 - ALTITUDE_X
-        d.text(
-            (ALTITUDE_X, ALTITUDE_HEADING_Y), alt,
-            font=fit_font(d, alt, altitude_width), fill="white", anchor="lm",
+            font=init_font(), fill="white", anchor="lm",
         )
 
     # Route stays right of the logo; airline and aircraft names are centered.
@@ -302,7 +251,7 @@ def display_signature(m):
 
 def marquee_mask(text, y):
     measure = ImageDraw.Draw(Image.new("1", (1, H), 0))
-    f = fit_font(measure, text, NAME_WIDTH)
+    f = init_font()
     text_width = math.ceil(measure.textlength(text, font=f))
     if text_width <= NAME_WIDTH:
         return None

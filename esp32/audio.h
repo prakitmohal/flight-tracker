@@ -14,7 +14,7 @@
 
 I2SClass i2s;
 bool audioReady = false;
-volatile uint8_t chimeVolume = 55;   // 0-100, loaded from flash in setup()
+volatile uint8_t chimeVolume = 25;   // 0-100, loaded from flash in setup()
 volatile bool chimeBusy = false;
 static TaskHandle_t audioTask = nullptr;
 

@@ -30,6 +30,7 @@ class BoardClient:
         self.width = width
         self.height = height
         self.session = requests.Session()
+        self.marquee = None
 
     def _url(self, path):
         return self.base_url + path
@@ -48,6 +49,8 @@ class BoardClient:
             headers={"Content-Type": "text/plain"},
             timeout=10,
         ).raise_for_status()
+        if not preserve_marquee:
+            self.marquee = None
         if timings is not None:
             timings["board_post"] = time.monotonic() - started
 
@@ -116,6 +119,7 @@ class BoardClient:
             headers={"Content-Type": "text/plain"},
             timeout=10,
         ).raise_for_status()
+        self.marquee = (params, payload_hex)
         if timings is not None:
             timings["marquee_post"] = time.monotonic() - started
 
