@@ -666,6 +666,36 @@ a { color: var(--accent); }
 .matrix canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; }
 .tracking-panel .btn-group { gap: 8px; }
 .tracking-panel .btn { flex: 1; padding-inline: 10px; }
+.schedule-override {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.schedule-override input {
+  appearance: none;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  padding: 3px;
+  border-radius: 12px;
+  background: #53657a;
+  cursor: pointer;
+}
+.schedule-override input::before {
+  content: "";
+  display: block;
+  width: 14px;
+  height: 14px;
+  background: white;
+  border-radius: 50%;
+}
+.schedule-override input:checked { background: var(--accent); }
+.schedule-override input:checked::before { transform: translateX(16px); background: var(--bg); }
+.schedule-override input:disabled { opacity: .5; cursor: default; }
+.schedule-override + #scheduleDesc { margin-top: 6px; }
 #scheduleDesc, #shutdownNote { color: var(--muted); font-size: .92rem; margin: 14px 0 0; }
 .schedule { width: 100%; border-collapse: collapse; font-size: .94rem; }
 .schedule th { font-weight: 600; text-align: left; }
@@ -766,24 +796,4 @@ input[type="file"] { width: 100%; }
   .flap-control { flex-direction: column; align-items: stretch; }
   .flap-control .setting-row { width: 100%; }
   #flapTest { width: 100%; min-width: 0; }
-}
-
-#flightLayout summary { cursor: pointer; font-weight: 600; }
-#flightLayout[open] summary { margin-bottom: 14px; }
-.position-grid {
-  display: grid;
-  grid-template-columns: minmax(250px, 2fr) minmax(0, 3fr);
-  gap: 24px;
-  align-items: center;
-}
-#positions { width: 100%; font-size: .9rem; border-spacing: 0 4px; }
-#positions th { font-weight: 600; color: var(--muted); }
-#positions :is(td, th) { text-align: center; }
-#positions :is(td, th):first-child { text-align: left; }
-#positions .num-input { width: 70px; padding: 6px; }
-.position-preview img { width: 100%; height: auto; background: black; image-rendering: pixelated; }
-.position-preview .card-desc { margin: 12px 0; }
-.position-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-@media (max-width: 950px) {
-  .position-grid { grid-template-columns: 1fr; gap: 12px; }
 }

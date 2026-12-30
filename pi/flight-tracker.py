@@ -56,6 +56,8 @@ def _time_str_to_minutes(value):
 def is_display_scheduled(now, settings=None):
     if settings is None:
         settings = {}
+    if settings.get("ignoreSchedule"):
+        return True
     day = (now.weekday() + 1) % 7
     start = _time_str_to_minutes(settings.get(f"dispStart_{day}", "09:00"))
     end = _time_str_to_minutes(settings.get(f"dispEnd_{day}", "21:00"))
@@ -101,18 +103,16 @@ def show_message(board, message, duration=None, timings=None, *, new_flight=True
     board.send_flight(fields, logo, timings=timings)
     if preview is not None:
         frame = renderer.render_fields(fields, logo, timings)
-        preview.set_preview(frame, renderer.build_marquee_payload(message, fields["layout"]),
-                            source=(fields, logo))
+        preview.set_preview(frame, renderer.build_marquee_payload(message))
     if duration is not None:
         time.sleep(duration)
 
 
-def display_flight_once(board, message, display_duration=0, *, chime_allowed=False, layout=None):
+def display_flight_once(board, message, display_duration=0, *, chime_allowed=False):
     print(message)
     try:
         board.send_heartbeat(True)
-        show_message(board, message, display_duration, chime_allowed=chime_allowed,
-                     signature=renderer.display_signature(message, layout))
+        show_message(board, message, display_duration, chime_allowed=chime_allowed)
     except requests.RequestException as e:
         print("Board update failed:", e)
 
@@ -176,7 +176,7 @@ def run_single_flight(callsign, board, feeder_session, feeder_url, my_coords, pa
         return 0
 
     display_duration = one_off_duration(flight_run_time, settings)
-    display_flight_once(board, message, display_duration=display_duration, layout=settings.get("layout"),
+    display_flight_once(board, message, display_duration=display_duration,
                         chime_allowed=is_chime_scheduled(flight_run_time, settings))
     if not is_display_scheduled(datetime.datetime.now(), settings):
         board.blank_screen()
@@ -656,7 +656,7 @@ def track(tracker_state, tracker_settings, feeder_session, board_cleanup):
             with tracker_state.board_lock:
                 if not tracker_state.is_paused():
                     try:
-                        signature = renderer.display_signature(message, current_settings.get("layout"))
+                        signature = renderer.display_signature(message)
                         if new_flight or signature != last_display_signature:
                             if new_flight:
                                 print("\nGathering info on flight", flight_num)
