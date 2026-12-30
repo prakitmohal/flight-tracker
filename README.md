@@ -8,7 +8,7 @@ I'm a giant avgeek and I am constantly hearing planes overhead, and wondered "wh
 
 I originally wanted to do this the old school way, with a split-flap display, and saw how much a Vestaboard was and thought "I need something cheaper to start" and decided to put this on an LED matrix. Still old school, but much more affordable. I was able to mimic a split flap display, which is pretty awesome and will tide me over until I can go buy a Vestaboard.
 
-I am far from the first person to do this, and past the hand written code it's all been AI coded. The more every AI has built on top of this the more I'm convinced www.theflightwall.com is selling their version for a fair price. That being said, there was something super cool though about me going back to my embedded developer days of building something and putting it on a board and seeing the changes happen.
+I am far from the first person to do this, and past the hand written code it's all been AI coded. The more every AI has built on top of this the more I'm convinced www.theflightwall.com is selling their version for a fair price. This code has a bunch of overrides (to try to save API credits) while they just call FlightAware and cache everything for all their users. That being said, there was something super cool though about me going back to my embedded developer days of building something and putting it on a board and seeing the changes happen.
 
 Everything beyond this point is probably AI written with some minor tweaks, but the past few paragraphs are def not :) 
 
