@@ -36,6 +36,11 @@
             <button type="button" class="btn btn-primary" id="startBtn" disabled onclick="setTracking(true)">Start tracking</button>
             <button type="button" class="btn" id="stopBtn" disabled onclick="setTracking(false)">Stop tracking</button>
           </div>
+          <label class="schedule-override">
+            <input type="checkbox" role="switch" id="ignoreSchedule" disabled
+                   aria-describedby="scheduleDesc" onchange="saveSetting('ignoreSchedule', this.checked)">
+            Ignore schedule
+          </label>
           <p id="scheduleDesc"></p>
         </div>
       </section>
@@ -216,10 +221,11 @@ async function refresh(){
     b.querySelector('.sub').textContent = 'Check that the Flight Tracker script is running.';
     setConn('st-off', 'Offline');
     showPreview(null, 'Tracker offline');
-    el('startBtn').disabled = el('stopBtn').disabled = true;
+    el('startBtn').disabled = el('stopBtn').disabled = el('ignoreSchedule').disabled = true;
     return;
   }
 
+  applyScheduleUI(data.values);
   const s = data.configured && t.trackingActive
     ? await fetch('/status').then(r => r.ok ? r.json() : null).catch(() => null)
     : null;
@@ -240,7 +246,16 @@ async function refresh(){
   el('startBtn').textContent = paused ? 'Resume tracking' : 'Start tracking';
   el('stopBtn').disabled = t.standalone || !tracking;
 
-  const v = data.values;
+}
+
+function applyScheduleUI(v){
+  const toggle = el('ignoreSchedule');
+  toggle.checked = v.ignoreSchedule;
+  toggle.disabled = false;
+  if (v.ignoreSchedule) {
+    el('scheduleDesc').textContent = 'Display hours ignored until switched off. Chime quiet hours still apply.';
+    return;
+  }
   const day = new Date().getDay();
   const start = v['dispStart_' + day], end = v['dispEnd_' + day];
   el('scheduleDesc').textContent = start && end && start !== end
@@ -335,7 +350,11 @@ function saveSetting(key, value){
       if(!d) throw new Error();
       showNotice('');
       applyAutostartUI(d.values, d.defaults);
-    }).catch(() => showNotice('Could not save this setting.'));
+      if (key === 'ignoreSchedule') applyScheduleUI(d.values);
+    }).catch(() => {
+      showNotice('Could not save this setting.');
+      if (key === 'ignoreSchedule') refresh();
+    });
 }
 
 function resetSetting(key){

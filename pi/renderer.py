@@ -9,33 +9,26 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 import aircraft_icons
 import aircraft_names
 
-# ---- Display layout & font settings ----
+# ---- Board layout (128 x 64 pixels) -----------------------------------------
+# Edit [X, Y] here and restart the Pi tracker. The preview and ESP32 use this
+# same table. Y is the middle of a 12-pixel row (6 to 58).
+# X is the left edge, except for aircraft and airline where it is the center.
+# Long names scroll across the full width. The logo occupies the top-left 36 x 36.
+BOARD_LAYOUT = {
+    "flight":   [37,  7],    "distance": [92,   7],
+    "route":    [37, 19],    "speed":    [92,  19],
+    "altitude": [37, 31],    "heading":  [106, 31],
 
+    "airline":  [64, 44],
+    "aircraft": [64, 56],
+
+}
+
+# ---- Panel and font settings ------------------------------------------------
 W, H = 128, 64
 LOGO_SIZE = 34
 NAME_WIDTH = 124
 NAME_SCROLL_GAP = 24
-
-# Left edge and vertical midpoint. Names stay centered or scroll full-width.
-DEFAULT_LAYOUT = {
-    "flight": [37, 8], "distance": [92, 8],
-    "route": [37, 20], "speed": [92, 20],
-    "altitude": [37, 32], "heading": [106, 32],
-    "aircraft": [64, 44], "airline": [64, 56],
-}
-
-
-def validate_layout(layout):
-    if not isinstance(layout, dict) or layout.keys() != DEFAULT_LAYOUT.keys():
-        raise ValueError("Expected all eight layout fields")
-    for key, pair in layout.items():
-        if (not isinstance(pair, list) or len(pair) != 2
-                or any(type(n) is not int for n in pair)
-                or not 0 <= pair[0] <= 121 or not 6 <= pair[1] <= 58
-                or (key in ("aircraft", "airline") and pair[0] != 64)):
-            raise ValueError(f"Invalid position for {key}")
-    return {key: pair.copy() for key, pair in layout.items()}
-
 
 ARROW_LOGO = "→"
 UP_ARROW = "↑"
@@ -160,17 +153,17 @@ def draw_arrow_field(d, x, y, text):
         x += font.getlength(char)
 
 
-def draw_name(d, text, y):
+def draw_name(d, text, x, y):
     f = init_font()
     text_width = d.textlength(text, font=f)
     if text_width <= NAME_WIDTH:
-        d.text((64, y), text, font=f, fill="white", anchor="mm")
+        d.text((x, y), text, font=f, fill="white", anchor="mm")
     else:
         d.text((2, y), text, font=f, fill="white", anchor="lm")
 
 
-def render(m, timings=None, layout=None):
-    return render_fields(display_signature(m, layout)[0], load_logo(m), timings)
+def render(m, timings=None):
+    return render_fields(display_signature(m)[0], load_logo(m), timings)
 
 
 def render_fields(fields, logo, timings=None):
@@ -196,19 +189,19 @@ def render_fields(fields, logo, timings=None):
         draw_arrow_field(d, *layout[key], route if key == "route" else fields[key])
     for key in ("aircraft", "airline"):
         if fields[key]:
-            draw_name(d, fields[key], layout[key][1])
+            draw_name(d, fields[key], *layout[key])
 
     if timings is not None:
         timings["render"] = time.monotonic() - started
     return img
 
 
-def display_signature(m, layout=None):
+def display_signature(m):
     import airlines
 
     # Compare the actual transmitted values, plus the inputs to logo selection.
     fields = {
-        "layout": layout or DEFAULT_LAYOUT,
+        "layout": BOARD_LAYOUT,
         "flight": airlines.display_flight(m.flightNum, m.registration) or "",
         "origin": m.origin or "",
         "destination": m.destination or "",
@@ -255,14 +248,13 @@ def marquee_mask(text, y):
     }
 
 
-def build_marquee_payload(m, layout=None):
-    layout = layout or DEFAULT_LAYOUT
+def build_marquee_payload(m):
     import airlines
 
     airline = airlines.display_airline(m.flightNum, m.airline, m.registration).upper()
     aircraft = aircraft_names.display_name(m.aircraft)
-    airline_mask = marquee_mask(airline, layout["airline"][1]) if airline else None
-    aircraft_mask = marquee_mask(aircraft, layout["aircraft"][1]) if aircraft else None
+    airline_mask = marquee_mask(airline, BOARD_LAYOUT["airline"][1]) if airline else None
+    aircraft_mask = marquee_mask(aircraft, BOARD_LAYOUT["aircraft"][1]) if aircraft else None
     if not airline_mask and not aircraft_mask:
         return None
 

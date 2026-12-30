@@ -3,7 +3,8 @@ from pathlib import Path
 import runpy
 import unittest
 
-duration = runpy.run_path(str(Path(__file__).resolve().parents[1] / "flight-tracker.py"))["one_off_duration"]
+tracker = runpy.run_path(str(Path(__file__).resolve().parents[1] / "flight-tracker.py"))
+duration = tracker["one_off_duration"]
 
 
 class ScheduleTests(unittest.TestCase):
@@ -19,3 +20,14 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(duration(now, settings), 7)
         settings.update(dispStart_2="00:00", dispEnd_2="02:00")
         self.assertEqual(duration(now, settings), 30)
+
+    def test_override_preserves_quiet_hours_and_saved_schedule(self):
+        settings = dict(dispStart_1="", dispEnd_1="", chimeQuietStart_1="22:00",
+                        chimeQuietEnd_1="06:00", ignoreSchedule=True)
+        for hour, audible in [(5, False), (6, True), (21, True), (22, False)]:
+            now = datetime(2026, 12, 28, hour)
+            self.assertTrue(tracker["is_display_scheduled"](now, settings))
+            self.assertEqual(tracker["is_chime_scheduled"](now, settings), audible)
+        settings["ignoreSchedule"] = False
+        self.assertFalse(tracker["is_display_scheduled"](now, settings))
+        self.assertFalse(tracker["is_chime_scheduled"](now, settings))

@@ -12,7 +12,7 @@ Install these through Library Manager:
 - Adafruit GFX Library
 - U8g2_for_Adafruit_GFX (tested with 1.8.0)
 
-For configurable positions, flash this sketch once and update the Pi software. Each flight carries the layout from **Diagnostics > Board layout**. Older Pi versions use the default positions. The ESP32 converts the Pi's Y midpoint to a cell top by subtracting six pixels.
+Update the Pi software before flashing this sketch. Each `/flight` request must include all eight positions from `BOARD_LAYOUT` in [renderer.py](../pi/renderer.py). The board rejects missing or invalid layouts. To change positions later, edit that table and restart the Pi tracker.
 
 Select **Waveshare ESP32-S3-RGB-Matrix** in the Arduino IDE and keep the default board settings.
 

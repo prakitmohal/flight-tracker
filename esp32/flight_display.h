@@ -49,13 +49,12 @@ uint16_t logoPixels[LOGO*LOGO];
 
 struct Position { int x, top; };
 struct Layout {
-  Position flight{37,2}, distance{92,2}, route{37,14}, speed{92,14};
-  Position altitude{37,26}, heading{106,26}, aircraft{64,38}, airline{64,50};
+  Position flight, distance, route, speed, altitude, heading, aircraft, airline;
 };
 Layout layout;
 
 bool readLayout(cJSON *obj, Layout &next) {
-  if (!obj) return true; // Older Pi software
+  if (!cJSON_IsObject(obj)) return false;
   auto read = [obj](const char *name, Position &pos) {
     auto pair = cJSON_GetObjectItemCaseSensitive(obj,name);
     if (!cJSON_IsArray(pair) || cJSON_GetArraySize(pair)!=2) return false;
@@ -69,8 +68,7 @@ bool readLayout(cJSON *obj, Layout &next) {
   return read("flight",next.flight) && read("route",next.route) &&
          read("distance",next.distance) && read("speed",next.speed) &&
          read("altitude",next.altitude) && read("heading",next.heading) &&
-         read("aircraft",next.aircraft) && read("airline",next.airline) &&
-         next.aircraft.x==64 && next.airline.x==64;
+         read("aircraft",next.aircraft) && read("airline",next.airline);
 }
 struct Text {
   String code, route;
@@ -257,11 +255,12 @@ void update() {
     presentRegion(pos.x,pos.top,min(49,128-pos.x),12);
 }
 
-void drawName(const String &name, int top, MarqueeMask &mask) {
+void drawName(const String &name, Position pos, MarqueeMask &mask) {
+  const int top = pos.top;
   font.begin(canvas);
   int width = font.getUTF8Width(name.c_str());
   if (width <= 124) {
-    text(canvas,(128-width)/2,top,name);
+    text(canvas,pos.x-(width+1)/2,top,name);
     return;
   }
   int cycle = width+24;
@@ -293,6 +292,11 @@ void render(cJSON *doc) {
       return;
     }
   }
+  Layout nextLayout;
+  if (!readLayout(cJSON_GetObjectItemCaseSensitive(doc,"layout"),nextLayout)) {
+    server.send(400,"text/plain","Invalid layout");
+    return;
+  }
   String key = field("logo");
   const char *hex = field("logoData");
   if (hex && (strlen(hex)!=LOGO*LOGO*4 || strspn(hex,"0123456789abcdefABCDEF")!=LOGO*LOGO*4)) {
@@ -301,11 +305,6 @@ void render(cJSON *doc) {
   }
   if (!hex && key.length() && (!active || key != logoKey)) {
     server.send(409,"text/plain","Resend logo");
-    return;
-  }
-  Layout nextLayout;
-  if (!readLayout(cJSON_GetObjectItemCaseSensitive(doc,"layout"),nextLayout)) {
-    server.send(400,"text/plain","Invalid layout");
     return;
   }
   layout = nextLayout;
@@ -332,15 +331,15 @@ void render(cJSON *doc) {
     aircraft = field("aircraft");
     lastMarqueeFrame = millis();
   }
-  auto nameAt = [](const String &name, int top, MarqueeMask &mask) {
-    if (!mask.bitmap) drawName(name,top,mask);
+  auto nameAt = [](const String &name, Position pos, MarqueeMask &mask) {
+    if (!mask.bitmap) drawName(name,pos,mask);
     else {
-      mask.top = top;
+      mask.top = pos.top;
       drawMarqueeMask(mask);
     }
   };
-  nameAt(aircraft,layout.aircraft.top,aircraftMarquee);
-  nameAt(airline,layout.airline.top,airlineMarquee);
+  nameAt(aircraft,layout.aircraft,aircraftMarquee);
+  nameAt(airline,layout.airline,airlineMarquee);
   text(canvas,layout.distance.x,layout.distance.top,field("distance"));
   text(canvas,layout.speed.x,layout.speed.top,field("speed"));
   text(canvas,layout.altitude.x,layout.altitude.top,field("altitude"));
