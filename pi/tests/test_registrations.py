@@ -54,8 +54,8 @@ class RegistrationTests(unittest.TestCase):
         self.assertEqual(airlines.logo_code("UAL123", "C-FHRL"), "UAL")
 
     def test_custom_registration_overrides(self):
-        record = dict(override="Custom operator", logo_key="custom")
-        with patch.dict(airlines.REGLIST, CFHRL=record):
+        record = dict(name="Custom operator", logo="custom")
+        with patch.dict(airlines.REGISTRATIONS, CFHRL=record):
             self.assertEqual(airlines.display_airline("CFHRL", "Owner", "C-FHRL"),
                              "Custom operator")
             self.assertEqual(airlines.logo_code("CFHRL", "C-FHRL"), "custom")

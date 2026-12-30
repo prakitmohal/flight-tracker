@@ -1,5 +1,8 @@
 reglist.csv
 routeOverride.csv
+flightOverride.csv
+/overrides/*.csv
+!/overrides/*.example.csv
 settings.json
 standing-data/
 /airline-logos/*

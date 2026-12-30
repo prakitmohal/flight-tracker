@@ -1,11 +1,10 @@
 import csv, glob, math, os, subprocess, time
 import geopy.distance
 import aircraft_icons
+from override_files import OVERRIDES
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "standing-data")
-ROUTE_OVERRIDE_FILE = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "routeOverride.csv"
-)
+ROUTE_OVERRIDE_FILE = OVERRIDES / "airportCode.csv"
 REPO_URL = "https://github.com/vradarserver/standing-data.git"
 REFRESH_SECONDS = 24 * 3600
 
