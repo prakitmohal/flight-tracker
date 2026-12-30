@@ -259,7 +259,7 @@ void drawName(const String &name, Position pos, MarqueeMask &mask) {
   const int top = pos.top;
   font.begin(canvas);
   int width = font.getUTF8Width(name.c_str());
-  if (width <= 124) {
+  if (width <= 126) {
     text(canvas,pos.x-(width+1)/2,top,name);
     return;
   }
