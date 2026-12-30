@@ -1,6 +1,6 @@
 # ESP32 matrix driver
 
-I use a [Waveshare ESP32-S3-RGB-Matrix](https://docs.waveshare.com/ESP32-S3-RGB-Matrix) with a single 128x64 HUB75 panel. The Pi renders the flight information and sends it over Wi-Fi. The ESP32 drives the panel, scrolls long text, draws the alert border and plays the chime.
+I use a [Waveshare ESP32-S3-RGB-Matrix](https://docs.waveshare.com/ESP32-S3-RGB-Matrix) with a single 128x64 HUB75 panel. The Pi sends formatted flight details and a 34×34 airline logo. The ESP32 draws the panel with the U8g2 7×13 font, animates flight changes, scrolls long text, draws the alert border and plays the chime.
 
 ## What to install
 
@@ -10,6 +10,11 @@ Install these through Library Manager:
 
 - ESP32 HUB75 LED MATRIX PANEL DMA Display
 - Adafruit GFX Library
+- U8g2_for_Adafruit_GFX (tested with 1.8.0)
+
+When upgrading from v1.0.0, stop tracking, flash the main `esp32.ino` sketch, then start the updated Pi application. Both sides require the JSON flight protocol. The separate `test/test.ino` loops through sample flights and does not accept live data.
+
+The Pi posts JSON to `/flight`. The first request includes the logo as RGB565 hex. Later requests use its checksum. If the board needs the image again, it returns HTTP 409 and the Pi retries with the image. The clear command and diagnostic images clear the cached logo. The animation runs locally, so changes to speed and altitude can arrive while the characters are flipping.
 
 ## Wi-Fi and uploads
 
@@ -29,8 +34,14 @@ Install these through Library Manager:
 | Chime volume | 25% |
 | Scroll speed | 20 pixels per second |
 | Orientation | Normal |
+| Split-flap animation | Off |
+| Mechanical sound | Off |
+| Mechanical volume | 25% |
+| Chime quiet hours for mechanical sound | Respect |
 
-The ESP32 saves these four settings in flash. Existing saved values take precedence over new defaults. Use Dashboard for volume and Display for the other three.
+The ESP32 saves these settings in flash. Use Dashboard for chime volume and Display for the other settings.
+
+The plastic click in `plastic_click.h` was generated with OpenAI Sound for this project. The ESP32 mixes the 83 ms sample with the chime on one audio task. The clicks get quieter while the notification chime plays. The Pi sends `chimeAllowed` with each flight. If that field is missing, the board stays silent in Respect mode.
 
 Upload the sketch again after changing credentials, the chime, wiring definitions or firmware. Pi code and web page changes don't require a reflash. If you're upgrading from an earlier firmware, flash this version for brightness readback, persistence and automatic wake during color and image tests.
 

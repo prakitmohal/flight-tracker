@@ -1,22 +1,45 @@
 import math
+import time
+from datetime import datetime
+from itertools import count
 from urllib.parse import quote
 
 import requests
+
+from identifiers import is_flight_number
 
 
 BASE_URL = "https://aeroapi.flightaware.com/aeroapi"
 SESSION = requests.Session()
 REQUEST_TIMEOUT_SECONDS = 3
+_request_ids = count(1)
 
 
-def get_usage(api_key):
-    response = SESSION.get(
-        f"{BASE_URL}/account/usage",
-        headers={"x-apikey": api_key},
-        timeout=REQUEST_TIMEOUT_SECONDS, allow_redirects=False,
-    )
+def _get(api_key, path, purpose):
+    """Log each attempt to Diagnostics without exposing request headers."""
+    label = f"AeroAPI #{next(_request_ids)} GET {path} ({purpose})"
+
+    def log(event):
+        timestamp = datetime.now().astimezone().isoformat(timespec="milliseconds")
+        print(f"[{timestamp}] {label} {event}", flush=True)
+
+    log("started")
+    start = time.monotonic()
+    try:
+        response = SESSION.get(
+            BASE_URL + path, headers={"x-apikey": api_key},
+            timeout=REQUEST_TIMEOUT_SECONDS, allow_redirects=False,
+        )
+    except requests.RequestException as exc:
+        log(f"{type(exc).__name__} after {(time.monotonic() - start) * 1000:.0f} ms")
+        raise
+    log(f"HTTP {response.status_code} in {(time.monotonic() - start) * 1000:.0f} ms")
     response.raise_for_status()
-    usage = response.json()
+    return response.json()
+
+
+def get_usage(api_key, *, purpose="usage refresh"):
+    usage = _get(api_key, "/account/usage", purpose)
     if not isinstance(usage, dict):
         raise ValueError("AeroAPI usage response is not an object.")
 
@@ -44,7 +67,7 @@ def check_usage(api_key, quota, report=None):
         raise ValueError("aeroApiQuota must be a finite, non-negative number.")
 
     try:
-        total_cost = get_usage(api_key)
+        total_cost = get_usage(api_key, purpose="quota check")
     except (requests.RequestException, ValueError):
         if report:
             report(api_key, None)
@@ -60,12 +83,6 @@ def check_usage(api_key, quota, report=None):
     return within_quota
 
 
-def is_flight_number(ident, registration):
-    ident = (ident or "").strip()
-    registration = (registration or "").strip()
-    return bool(ident) and ident.casefold() != registration.casefold()
-
-
 def _airport_code(airport):
     if not isinstance(airport, dict):
         return ""
@@ -74,13 +91,7 @@ def _airport_code(airport):
 
 
 def lookup_enroute_route(api_key, ident):
-    response = SESSION.get(
-        f"{BASE_URL}/flights/{quote(ident, safe='')}",
-        headers={"x-apikey": api_key},
-        timeout=REQUEST_TIMEOUT_SECONDS,
-    )
-    response.raise_for_status()
-    payload = response.json()
+    payload = _get(api_key, f"/flights/{quote(ident, safe='')}", "flight lookup")
     if not isinstance(payload, dict) or not isinstance(payload.get("flights"), list):
         raise ValueError("AeroAPI flight response has no flights list.")
 

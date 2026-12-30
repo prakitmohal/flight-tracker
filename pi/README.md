@@ -63,7 +63,13 @@ The application creates `settings.json` in this directory. Saving the devices do
 | [Connections](../docs/screenshots/connections.png) · `/connections` | Device addresses, connection tests and optional AeroAPI settings |
 | [Diagnostics](../docs/screenshots/diagnostics.png) · `/diagnostics` | Solid color, image upload, blank screen, console logs and End program |
 
-The links above open screenshots with sample data. The dashboard preview shows the latest flight frame sent by the Pi, including the alert border. Long names scroll in the browser using the same bitmaps as the ESP32. The two displays run independently, so their scroll positions can differ.
+The links above open screenshots with sample data. The Pi renders the dashboard preview with the latest flight and alert border. The ESP32 renders the physical display independently. The browser shows the settled text during a split-flap transition, and scroll positions can differ.
+
+Use **Display → Split-flap mode** to animate the flight number and route. Turn on **Mechanical sound** to reveal its volume and quiet-hours controls. Sound defaults to off, with volume at 25%. **Respect** mutes the clicks during chime quiet hours. **Ignore** allows clicks whenever the display is active. Neither option changes the alert chime or display schedule.
+
+Select **Test mechanical sound** beside the volume slider to hear a sample transition on the board. The test plays even during quiet hours and leaves the displayed flight unchanged.
+
+The ESP32 remembers these settings. Update both the Pi and board for sound support. This version requires ESP32 firmware with the `/flight` endpoint, even when the effect is off.
 
 **Stop tracking** blanks the panel and keeps the web interface running. **End program** closes the application too. To get the website back, restart the script or service. Diagnostic tests pause flight updates. Click **Resume tracking** when you're done.
 
@@ -117,6 +123,7 @@ In **Connections**, enter your API key and a spending threshold in USD. Save to 
 You can skip all of these. Restart the tracker after changing local files to reload cached data.
 
 - **Logos.** Add an image such as `AAL.png` to [airline-logos](airline-logos/) using the three-letter ICAO prefix. The built-in jet appears when there's no match. The [airline logo scraper](https://github.com/Jxck-S/airline-logo-scraper) is one way to find images. Check usage rights before sharing logos.
+- **Registration flights.** If the callsign matches the registration after ignoring case, spaces and hyphens, or the callsign is missing, the board shows the feeder registration and operator. These flights skip route and AeroAPI lookups. Custom names and logos still take priority.
 - **Regional airlines and individual aircraft.** Copy [reglist.example.csv](reglist.example.csv) to `reglist.csv`. Match the registration in `reg`, the operating callsign prefix in `operator` and the marketed airline in `brand`. For example, `N11002,SKW,UAL,,` maps that example SkyWest registration to United Express. Set `override` for a custom name and `logo_key` for a logo filename without the extension. Leave unused fields empty.
 - **Airport codes.** Copy [routeOverride.example.csv](routeOverride.example.csv) to `routeOverride.csv`. A row like `JFK,NYC` changes the displayed airport code for both local and AeroAPI routes.
 - **Aircraft descriptions.** [aircraft_names.py](aircraft_names.py) lists the manufacturer names and other text stripped from the display. Editing this changes tracked source code.
@@ -146,7 +153,7 @@ Run from the `pi` directory with the regular tracker stopped to avoid competing 
 | Command | Purpose |
 | --- | --- |
 | `python3 flight-tracker.py --flight UAL123` | Show a current callsign from the local feed once during scheduled hours. Uses local routes and waits up to 30 seconds before exiting. |
-| `python3 flight-tracker.py --blank` | Send a black frame and exit. Only the matrix address is needed. |
+| `python3 flight-tracker.py --blank` | Clear the display and exit. Only the matrix address is needed. |
 | `python3 web_server.py` | Serve the web interface without the tracking loop. |
 
 ## Troubleshooting

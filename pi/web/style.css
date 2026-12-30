@@ -745,3 +745,25 @@ input[type="file"] { width: 100%; }
   .upload-controls { width: 100%; }
   .brand { font-size: .94rem; }
 }
+
+/* Split-flap mode */
+.flap-control {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  border-top: 1px solid var(--border);
+  margin-top: 16px;
+  padding-top: 16px;
+}
+.flap-control p { color: var(--muted); margin: 4px 0 0; font-size: .93rem; }
+.flap-control .setting-row { width: min(100%, 500px); }
+.flap-control .slider-wrap { min-width: 120px; }
+#flapTest { min-width: 215px; }
+.flap-control .segmented { flex-shrink: 0; }
+#flapPercent { min-width: 58px; text-align: center; }
+@media (max-width: 620px) {
+  .flap-control { flex-direction: column; align-items: stretch; }
+  .flap-control .setting-row { width: 100%; }
+  #flapTest { width: 100%; min-width: 0; }
+}

@@ -1,6 +1,6 @@
 import time
+import zlib
 import requests
-from PIL import Image
 
 from web_server import board_base_url
 
@@ -13,115 +13,34 @@ def encode_rgb565(img):
     )
 
 
-def encode_monochrome_mask(img):
-    image = img.convert("1")
-    row_bytes = (image.width + 7) // 8
-    packed = bytearray(row_bytes * image.height)
-    for y in range(image.height):
-        for x in range(image.width):
-            if image.getpixel((x, y)):
-                packed[y * row_bytes + x // 8] |= 0x80 >> (x % 8)
-    return packed.hex()
-
-
 class BoardClient:
-    def __init__(self, board_url, width=128, height=64):
+    def __init__(self, board_url):
         self.base_url = board_base_url(board_url)
-        self.width = width
-        self.height = height
         self.session = requests.Session()
-        self.marquee = None
+        self.logo_key = None
 
     def _url(self, path):
         return self.base_url + path
 
-    def send_frame(self, img, preserve_marquee=False, timings=None):
+    def send_flight(self, fields, logo, timings=None):
         started = time.monotonic()
-        hexdata = encode_rgb565(img)
+        key = f"{zlib.crc32(logo.tobytes()):08x}" if logo is not None else ""
+        payload = dict(fields, logo=key)
+        if key and key != self.logo_key:
+            payload["logoData"] = encode_rgb565(logo)
         if timings is not None:
             timings["encode"] = time.monotonic() - started
-        params = {"preserveMarquee": "1"} if preserve_marquee else None
         started = time.monotonic()
-        self.session.post(
-            self._url("/frame"),
-            params=params,
-            data=hexdata,
-            headers={"Content-Type": "text/plain"},
-            timeout=10,
-        ).raise_for_status()
-        if not preserve_marquee:
-            self.marquee = None
+        response = self.session.post(self._url("/flight"), json=payload, timeout=10)
+        if response.status_code == 409 and key and "logoData" not in payload:
+            # Board restarted or a diagnostic replaced the logo in its canvas.
+            response = self.session.post(
+                self._url("/flight"), json=dict(payload, logoData=encode_rgb565(logo)),
+                timeout=10)
+        response.raise_for_status()
+        self.logo_key = key
         if timings is not None:
             timings["board_post"] = time.monotonic() - started
-
-    def send_region(self, img, box, timings=None):
-        x0, y0, x1, y1 = box
-        region = img.crop(box)
-        started = time.monotonic()
-        hexdata = encode_rgb565(region)
-        if timings is not None:
-            timings["region_encode"] = (
-                timings.get("region_encode", 0.0) + (time.monotonic() - started)
-            )
-        params = {
-            "x": x0,
-            "y": y0,
-            "w": region.width,
-            "h": region.height,
-        }
-        started = time.monotonic()
-        self.session.post(
-            self._url("/region"),
-            params=params,
-            data=hexdata,
-            headers={"Content-Type": "text/plain"},
-            timeout=10,
-        ).raise_for_status()
-        if timings is not None:
-            timings["region_post"] = (
-                timings.get("region_post", 0.0) + (time.monotonic() - started)
-            )
-
-    def send_dynamic_region(self, img, box, timings=None):
-        x0, y0, x1, y1 = box
-        region = img.crop(box)
-        started = time.monotonic()
-        mask = encode_monochrome_mask(region)
-        if timings is not None:
-            timings["dynamic_encode"] = (
-                timings.get("dynamic_encode", 0.0) + (time.monotonic() - started)
-            )
-        params = {
-            "x": x0,
-            "y": y0,
-            "w": region.width,
-            "h": region.height,
-        }
-        started = time.monotonic()
-        self.session.post(
-            self._url("/dynamic"),
-            params=params,
-            data=mask,
-            headers={"Content-Type": "text/plain"},
-            timeout=10,
-        ).raise_for_status()
-        if timings is not None:
-            timings["dynamic_post"] = (
-                timings.get("dynamic_post", 0.0) + (time.monotonic() - started)
-            )
-
-    def send_marquee(self, params, payload_hex, timings=None):
-        started = time.monotonic()
-        self.session.post(
-            self._url("/marquee"),
-            params=params,
-            data=payload_hex,
-            headers={"Content-Type": "text/plain"},
-            timeout=10,
-        ).raise_for_status()
-        self.marquee = (params, payload_hex)
-        if timings is not None:
-            timings["marquee_post"] = time.monotonic() - started
 
     def set_alert_border(self, active, chime_allowed, high_altitude=False):
         self.session.get(
@@ -150,7 +69,10 @@ class BoardClient:
 
     def blank_screen(self):
         try:
-            self.send_frame(Image.new("RGB", (self.width, self.height), "black"))
+            self.session.get(
+                self._url("/do"), params={"c": "clear"}, timeout=5
+            ).raise_for_status()
+            self.logo_key = None
         except requests.RequestException as e:
             print("Board blank failed:", e)
             return False
