@@ -2,7 +2,40 @@
 #include <cJSON.h>
 #include <U8g2_for_Adafruit_GFX.h>
 
+enum Mode : uint8_t { MODE_BLANK = 0, MODE_COLOR = 1, MODE_IMAGE = 2, MODE_FLIGHT = 3 };
+
+struct MarqueeMask {
+  uint8_t *bitmap;
+  uint16_t width;
+  uint8_t top;
+  uint8_t height;
+  uint16_t offset;
+};
+
+// Panel state and operations provided by esp32.ino.
+extern MatrixPanel_I2S_DMA *display;
+extern GFXcanvas16 canvas;
+extern WebServer server;
+extern Mode mode;
+extern bool isOn;
+extern MarqueeMask airlineMarquee, aircraftMarquee;
+extern bool marqueeActive;
+extern unsigned long lastMarqueeFrame;
+
+void present();
+void presentRegion(int x0, int y0, int w, int h);
+void clearMarquees();
+void drawMarqueeMask(const MarqueeMask &mask);
+
 namespace FlightDisplay {
+static inline uint8_t hexVal(char c) {
+  return (c <= '9') ? (c - '0') : ((c | 0x20) - 'a' + 10);
+}
+
+static size_t marqueeBytes(uint16_t width, uint8_t height) {
+  return ((width + 7) / 8) * height;
+}
+
 constexpr int WHITE = 0xffff;
 constexpr char ORDER[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890- ";
 constexpr int POSITIONS = sizeof(ORDER)-1;

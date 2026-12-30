@@ -12,7 +12,7 @@ Install these through Library Manager:
 - Adafruit GFX Library
 - U8g2_for_Adafruit_GFX (tested with 1.8.0)
 
-When upgrading from v1.0.0, stop tracking, flash the main `esp32.ino` sketch, then start the updated Pi application. Both sides require the JSON flight protocol. The separate `test/test.ino` loops through sample flights and does not accept live data.
+When upgrading from v1.0.0, stop tracking, flash the main `esp32.ino` sketch, then start the updated Pi application. Both sides require the JSON flight protocol.
 
 The Pi posts JSON to `/flight`. The first request includes the logo as RGB565 hex. Later requests use its checksum. If the board needs the image again, it returns HTTP 409 and the Pi retries with the image. The clear command and diagnostic images clear the cached logo. The animation runs locally, so changes to speed and altitude can arrive while the characters are flipping.
 
