@@ -12,7 +12,7 @@ As I, and by I mean every AI I could get free trials for, built this, www.thefli
 
 ## How it works
 
-My Raspberry Pi reads positions from my local ADS-B feeder, finds the closest aircraft and sends the flight details and airline logo over Wi-Fi. The ESP32-S3 draws the text and logo, scrolls long names and handles the alert border and chime. The Pi serves the web interface and draws its preview.
+My Raspberry Pi reads positions from my local ADS-B feeder, finds the closest aircraft and sends the flight details and airline logo over Wi-Fi. The ESP32-S3 draws the text and logo, scrolls long names and handles the alert border and chime. The Pi serves the web interface and draws its preview. When no airline or custom logo matches, the Pi combines one of six [aircraft icons](pi/aircraft-icons/) with a [flag](pi/flags/) for the US or Canada.
 
 Turn on **Display → Split-flap mode** to flip the flight number and airport codes when a new aircraft appears. Optional mechanical clicks have their own volume and can follow or ignore chime quiet hours. The animation and sound both default to off.
 
@@ -21,7 +21,7 @@ Turn on **Display → Split-flap mode** to flip the flight number and airport co
 - Get a red border and optional chime for nearby flights, or a silent yellow border for high-altitude traffic.
 - Set display hours and quiet hours for each day, preview the board in a browser and update the ESP32 over Wi-Fi.
 
-**You can run this without an API key.** The Pi downloads [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data) for airline and route lookups. FlightAware AeroAPI is optional and off by default.
+**You can run this without an API key.** The Pi downloads [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data) for airline, route, aircraft type and country lookups. FlightAware AeroAPI is optional and off by default.
 
 VRS is accurate enough for this hobby project, which is why it only does the AeroAPI lookup if something is actually worth looking up.
 
@@ -55,6 +55,5 @@ Pimoroni and Adafruit sell similar components, but everything was out of stock w
 The MIT grant doesn't cover the following assets or third-party data.
 
 - The [7×13 bitmap font](pi/fonts/README.md) is public domain.
-- The [fallback jet image](pi/airline-logos/jet-emoji.png) comes from [SVG Repo](https://www.svgrepo.com/svg/198130/airplane-plane) and is public domain (CC0).
 - I adapted the [airport chime](esp32/chime.h) from [Airport Call](https://pixabay.com/sound-effects/film-special-effects-airport-call-157168/) by gustavorezende, licensed under the [Pixabay Content License](https://pixabay.com/service/license-summary/). [How to substitute your own sound](esp32/README.md#changing-the-chime-optional). You can find other chimes here as well: https://pixabay.com/sound-effects/search/flughafen/
 - Standing data, additional airline logos and API data are supplied separately by their respective sources.

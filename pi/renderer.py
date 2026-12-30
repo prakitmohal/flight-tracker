@@ -6,6 +6,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+import aircraft_icons
 import aircraft_names
 
 # ---- Display layout & font settings ----
@@ -46,11 +47,19 @@ def init_font():
     return ImageFont.truetype(str(FONT_PATH), 13)
 
 
-@lru_cache(maxsize=128)
-def load_logo(flight_num, registration=None):
+def load_logo(message):
     import airlines
 
-    code = airlines.logo_code(flight_num, registration).upper()
+    code = airlines.logo_code(message.flightNum, message.registration)
+    if code:
+        logo = _airline_logo(code.upper())
+        if logo is not None:
+            return logo
+    return aircraft_icons.fallback(message.type_code, message.hex_code)
+
+
+@lru_cache(maxsize=128)
+def _airline_logo(code):
 
     try:
         names = sorted(os.listdir(LOGO_DIR))
@@ -62,7 +71,7 @@ def load_logo(flight_num, registration=None):
         if os.path.splitext(name)[0].upper() == code
     ]
 
-    for name in matches + ["jet-emoji.png"]:
+    for name in matches:
         try:
             logo = Image.open(os.path.join(LOGO_DIR, name)).convert("RGBA")
         except OSError:
@@ -178,7 +187,7 @@ def render(m, timings=None):
     d.fontmode = "1"  # no antialiasing: crisper on an LED matrix
 
     # Logo: top left, with a 1px white border around it
-    logo = load_logo(m.flightNum, m.registration)
+    logo = load_logo(m)
     logo_color = 80
 
     if logo:
@@ -237,7 +246,7 @@ def display_signature(m):
         "airline": airlines.display_airline(m.flightNum, m.airline, m.registration) or "",
         "aircraft": aircraft_names.display_name(m.aircraft) or "",
     }
-    return fields, m.flightNum, m.registration
+    return fields, m.flightNum, m.registration, m.type_code, m.hex_code
 
 
 def marquee_mask(text, y):

@@ -40,7 +40,7 @@ class RegistrationTests(unittest.TestCase):
         self.assertEqual(fields["airline"], ENTRY["ownOp"])
         self.assertEqual(fields["aircraft"], "CL-600 CHALLENGER")
         self.assertEqual((fields["origin"], fields["destination"]), ("", ""))
-        self.assertEqual(airlines.logo_code("CFHRL", "C-FHRL"), "jet-emoji")
+        self.assertEqual(airlines.logo_code("CFHRL", "C-FHRL"), "")
 
     def test_registration_comparison_and_one_off_selection(self):
         for ident in ("CFHRL", "C-FHRL", " c fhrl ", ""):

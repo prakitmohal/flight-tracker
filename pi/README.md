@@ -122,7 +122,10 @@ In **Connections**, enter your API key and a spending threshold in USD. Save to 
 
 You can skip all of these. Restart the tracker after changing local files to reload cached data.
 
-- **Logos.** Add an image such as `AAL.png` to [airline-logos](airline-logos/) using the three-letter ICAO prefix. The built-in jet appears when there's no match. The [airline logo scraper](https://github.com/Jxck-S/airline-logo-scraper) is one way to find images. Check usage rights before sharing logos.
+- **Logos.** Add an image such as `AAL.png` to [airline-logos](airline-logos/) using the three-letter ICAO prefix. The [airline logo scraper](https://github.com/Jxck-S/airline-logo-scraper) is one way to find images. Check usage rights before sharing logos.
+- **Fallback icons.** When no logo matches, the Pi uses the feeder’s ICAO type (`t`) and VRS model data to select a jet, propeller plane or helicopter. The displayed name still uses `desc` when available. Helicopters, gyrocopters and powered lift aircraft share the helicopter icon. Piston, turboprop and electric planes share the propeller icon. Unknown types use the jet.
+- **Country and military status.** The smallest VRS address block matching `hex` supplies the country and military designation. These describe the address allocation and may differ from the operator. Unknown addresses use civilian artwork. The Pi centers the icon when no flag matches. US and Canadian flags are included.
+- **Artwork.** Each [aircraft icon](aircraft-icons/) is 34×22 pixels. A one-pixel gap separates it from a centered 20×11 flag. To add another country, save a 20×11 RGB PNG in [flags](flags/) using its uppercase two-letter country code (for example, `GB.png`) and restart the tracker.
 - **Registration flights.** If the callsign matches the registration after ignoring case, spaces and hyphens, or the callsign is missing, the board shows the feeder registration and operator. These flights skip route and AeroAPI lookups. Custom names and logos still take priority.
 - **Regional airlines and individual aircraft.** Copy [reglist.example.csv](reglist.example.csv) to `reglist.csv`. Match the registration in `reg`, the operating callsign prefix in `operator` and the marketed airline in `brand`. For example, `N11002,SKW,UAL,,` maps that example SkyWest registration to United Express. Set `override` for a custom name and `logo_key` for a logo filename without the extension. Leave unused fields empty.
 - **Airport codes.** Copy [routeOverride.example.csv](routeOverride.example.csv) to `routeOverride.csv`. A row like `JFK,NYC` changes the displayed airport code for both local and AeroAPI routes.
@@ -166,7 +169,7 @@ Run from the `pi` directory with the regular tracker stopped to avoid competing 
 | Matrix offline | Try the board's IP address in Connections and check its Wi-Fi connection. |
 | Panel goes dark after a minute | The ESP32 blanks the display after 60 seconds without a Pi heartbeat. Check tracking, the schedule and connectivity. |
 | No chime | Check volume, quiet hours, altitude and whether an alert was already active. Try Play chime on Dashboard. |
-| Generic jet or missing route | Check the logo filename and standing data download. Some callsigns have no matching route. |
+| Unexpected aircraft icon, missing flag or route | Check the logo filename and standing data download. Some callsigns have no matching route. |
 | Wrong regional airline | Check the registration and operator in `reglist.csv`. |
 | Upside-down display | Change orientation on Display. |
 | Brightness doesn't survive a reboot | Upload the current [ESP32 firmware](../esp32/README.md). |

@@ -120,7 +120,7 @@ def logo_code(callsign, registration=None):
     if record and record["logo_key"]:
         return record["logo_key"]
     if is_registration(callsign, registration):
-        return "jet-emoji"
+        return ""
 
     partner = _partner_airline(callsign, registration)
     if partner:

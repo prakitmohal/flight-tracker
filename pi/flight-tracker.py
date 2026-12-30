@@ -28,12 +28,13 @@ MAX_POSITION_AGE_SECONDS = 15
 Plane = namedtuple("Plane", [
     "flightNum", "distance", "altitude", "aircraft", "airline",
     "lat", "lon", "track", "registration", "speed", "baro_rate",
-])
+    "type_code", "hex_code",
+], defaults=("", ""))
 Message = namedtuple("Message", [
     "flightNum", "altitude", "airline", "aircraft", "origin",
     "destination", "track", "registration", "distance", "speed",
-    "baro_rate",
-], defaults=(None,))
+    "baro_rate", "type_code", "hex_code",
+], defaults=(None, "", ""))
 
 
 def is_high_altitude(altitude, threshold_ft):
@@ -96,7 +97,7 @@ def show_message(board, message, duration=None, timings=None, *, new_flight=True
     if signature is None:
         signature = renderer.display_signature(message)
     fields = dict(signature[0], newFlight=new_flight, chimeAllowed=chime_allowed)
-    logo = renderer.load_logo(message.flightNum, message.registration)
+    logo = renderer.load_logo(message)
     board.send_flight(fields, logo, timings=timings)
     if preview is not None:
         frame = renderer.render(message, timings=timings)
@@ -160,6 +161,7 @@ def run_single_flight(callsign, board, feeder_session, feeder_url, my_coords, pa
     message = Message(
         plane.flightNum, plane.altitude, plane.airline, plane.aircraft, origin, destination,
         plane.track, plane.registration, plane.distance, plane.speed, plane.baro_rate,
+        plane.type_code, plane.hex_code,
     )
     flight_run_time = datetime.datetime.now()
     if not is_display_scheduled(flight_run_time, settings):
@@ -226,7 +228,8 @@ def parse_planes(data, my_coords, callsign=None):
             flight_num, distance, altitude,
             entry.get("desc") or entry.get("t"), entry.get("ownOp"),
             lat, lon, entry.get("track"), registration, entry.get("gs"),
-            entry.get("baro_rate"),
+            entry.get("baro_rate"), entry.get("t") or "",
+            entry.get("hex") if isinstance(entry.get("hex"), str) else "",
         ))
     return flight_data
 
@@ -645,7 +648,7 @@ def track(tracker_state, tracker_settings, feeder_session, board_cleanup):
                 selected_plane.aircraft, origin, destination,
                 selected_plane.track, selected_plane.registration,
                 selected_plane.distance, selected_plane.speed,
-                selected_plane.baro_rate,
+                selected_plane.baro_rate, selected_plane.type_code, selected_plane.hex_code,
             )
 
             with tracker_state.board_lock:
