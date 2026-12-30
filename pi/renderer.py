@@ -27,7 +27,7 @@ BOARD_LAYOUT = {
 # ---- Panel and font settings ------------------------------------------------
 W, H = 128, 64
 LOGO_SIZE = 34
-NAME_WIDTH = 124
+NAME_WIDTH = 126
 NAME_SCROLL_GAP = 24
 
 ARROW_LOGO = "→"
