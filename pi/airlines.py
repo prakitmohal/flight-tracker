@@ -1,6 +1,8 @@
 import csv
 from pathlib import Path
 
+from identifiers import is_registration, registration_key
+
 
 def _load_airlines(filename=None):
     if filename is None:
@@ -36,7 +38,7 @@ def _load_reglist():
 
     with csv_file:
         return {
-            row["reg"].strip().upper(): {
+            registration_key(row["reg"]): {
                 "operator": (row.get("operator") or "").strip().upper(),
                 "brand": (row.get("brand") or "").strip().upper(),
                 "override": (row.get("override") or "").strip(),
@@ -69,7 +71,7 @@ def _partner_airline(callsign, registration):
     if not registration:
         return None
 
-    record = REGLIST.get(registration.strip().upper())
+    record = REGLIST.get(registration_key(registration))
     if not record or record["operator"] != prefix:
         return None
 
@@ -93,9 +95,11 @@ CALLSIGN_AIRLINES = {
 def display_airline(callsign, owner=None, registration=None):
     """Return a known airline, using the owner only when the callsign is unknown."""
     prefix = callsign[:3].upper()
-    record = REGLIST.get((registration or "").strip().upper())
+    record = REGLIST.get(registration_key(registration))
     if record and record["override"]:
         return record["override"]
+    if is_registration(callsign, registration):
+        return (owner or "").strip()
 
     partner = _partner_airline(callsign, registration)
     if partner:
@@ -112,9 +116,11 @@ def display_airline(callsign, owner=None, registration=None):
 
 def logo_code(callsign, registration=None):
     prefix = callsign[:3].upper()
-    record = REGLIST.get((registration or "").strip().upper())
+    record = REGLIST.get(registration_key(registration))
     if record and record["logo_key"]:
         return record["logo_key"]
+    if is_registration(callsign, registration):
+        return ""
 
     partner = _partner_airline(callsign, registration)
     if partner:
@@ -124,6 +130,8 @@ def logo_code(callsign, registration=None):
 
 
 def display_flight(callsign, registration=None):
+    if is_registration(callsign, registration):
+        return registration.strip()
     prefix = callsign[:3].upper()
     flight_suffix = callsign[3:]
     if not flight_suffix or not flight_suffix[0].isdigit():

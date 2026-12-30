@@ -3,6 +3,6 @@ routeOverride.csv
 settings.json
 standing-data/
 /airline-logos/*
-!/airline-logos/jet-emoji.png
+!/airline-logos/.gitkeep
 __pycache__/
 *.pyc

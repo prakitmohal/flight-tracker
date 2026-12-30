@@ -19,6 +19,52 @@
 
       <div class="notice-inline" id="configNotice" hidden></div>
 
+      <section class="card" id="flapMode" aria-labelledby="flapTitle">
+        <div class="card-title">
+          <h2 id="flapTitle">Split-flap mode</h2>
+          <span class="value-badge" id="flapValue">Loading...</span>
+        </div>
+        <p class="card-desc">Flip the flight number and airport codes when a new aircraft appears.</p>
+        <div class="segmented" role="group" aria-label="Split-flap mode">
+          <button class="btn" id="flapOff" disabled onclick="saveConfig({splitFlap:0})">Off</button>
+          <button class="btn" id="flapOn" disabled onclick="saveConfig({splitFlap:1})">On</button>
+        </div>
+        <div class="setting-meta" id="flapHelp" hidden></div>
+        <div id="flapAudio" hidden>
+          <div class="flap-control">
+            <div><strong>Mechanical sound</strong><p>Play plastic clicks as the letters and numbers settle.</p></div>
+            <div class="segmented" role="group" aria-label="Mechanical sound">
+              <button class="btn" id="soundOff" disabled onclick="saveConfig({flapSound:0})">Off</button>
+              <button class="btn" id="soundOn" disabled onclick="saveConfig({flapSound:1})">On</button>
+            </div>
+          </div>
+          <div id="flapOptions" hidden>
+            <div class="flap-control">
+              <div>
+                <label for="flapVolume"><strong>Mechanical volume</strong></label>
+                <p id="flapTestHint" aria-live="polite">Tests play even during quiet hours.</p>
+              </div>
+              <div class="setting-row">
+                <div class="slider-wrap">
+                  <input type="range" id="flapVolume" min="0" max="100" value="25" disabled
+                         oninput="showFlapVolume(this.value)" onchange="saveConfig({flapVolume:this.value})">
+                </div>
+                <output class="value-badge" id="flapPercent" for="flapVolume">25%</output>
+                <button type="button" class="btn" id="flapTest" disabled
+                        aria-describedby="flapTestHint" onclick="testFlapSound()">&#9654; Test mechanical sound</button>
+              </div>
+            </div>
+            <div class="flap-control">
+              <div><strong>Chime quiet hours</strong><p id="flapQuietHelp"></p></div>
+              <div class="segmented" role="group" aria-label="Chime quiet hours for mechanical sound" aria-describedby="flapQuietHelp">
+                <button class="btn" id="quietOn" disabled onclick="saveConfig({flapQuiet:1})">Respect</button>
+                <button class="btn" id="quietOff" disabled onclick="saveConfig({flapQuiet:0})">Ignore</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <div class="settings-grid">
       <!-- BRIGHTNESS START -->
       <section class="card">
@@ -157,8 +203,6 @@
 
       <!-- DISPLAY MODE END -->
 
-
-    
       <!-- DISPLAY ORIENTATION START -->
       <section class="card">
         <div class="card-title">
@@ -187,7 +231,53 @@
 // Brightness + display mode + refresh + alert/high-alt settings for the LED board
 const boardDefaults = {brightness: 60, scrollSpeed: 20, flip180: false};
 
+let flapSupported = false, soundSupported = false;
+let flapTestSupported = false, flapTesting = false, flapSaving = 0;
+function syncFlapTest(){
+  const button = document.getElementById('flapTest');
+  const slider = document.getElementById('flapVolume');
+  button.disabled = slider.disabled || !flapTestSupported || flapTesting || flapSaving > 0 || !Number(slider.value);
+  button.textContent = flapTesting ? 'Playing...' : '\u25b6 Test mechanical sound';
+  document.getElementById('flapTestHint').textContent = !flapTestSupported
+    ? 'Update the ESP32 firmware to test the sound.'
+    : !Number(slider.value) ? 'Raise the volume to test the sound.' : 'Tests play even during quiet hours.';
+}
+async function testFlapSound(){
+  if (document.getElementById('flapTest').disabled) return;
+  flapTesting = true;
+  syncFlapTest();
+  showNotice('');
+  try {
+    const response = await fetch('/do?c=flapTest', {cache:'no-store'});
+    if (!response.ok) throw new Error();
+    await new Promise(resolve => setTimeout(resolve, 3500));
+  } catch {
+    showNotice('Could not play the mechanical sound. Check the board connection and audio settings.');
+  } finally {
+    flapTesting = false;
+    syncFlapTest();
+  }
+}
+function showFlapVolume(value){
+  document.getElementById('flapPercent').textContent = value + '%';
+  document.getElementById('flapVolume').setAttribute('aria-valuetext', value + '%');
+  syncFlapTest();
+}
+function selectFlapOption(prefix, value){
+  for (const enabled of [true,false]) {
+    const btn = document.getElementById(prefix + (enabled ? 'On' : 'Off'));
+    btn.classList.toggle('active-accent', value === enabled);
+    btn.setAttribute('aria-pressed', String(value === enabled));
+  }
+}
 function setControlsEnabled(enabled){
+  for (const id of ['flapOn','flapOff']) {
+    document.getElementById(id).disabled = !enabled || !flapSupported;
+  }
+  for (const id of ['soundOn','soundOff','flapVolume','quietOn','quietOff']) {
+    document.getElementById(id).disabled = !enabled || !soundSupported;
+  }
+  syncFlapTest();
   document.getElementById('scrollSpeed').disabled = !enabled;
   document.getElementById('btnNormal').disabled = !enabled;
   document.getElementById('btnFlip').disabled = !enabled;
@@ -197,6 +287,27 @@ function showNotice(text){
   if (text) { el.textContent = text; el.hidden = false; } else { el.hidden = true; }
 }
 function applyConfig(cfg){
+  flapSupported = typeof cfg.splitFlap === 'boolean';
+  document.getElementById('flapValue').textContent = flapSupported ? (cfg.splitFlap ? 'On' : 'Off') : 'Unavailable';
+  soundSupported = flapSupported && typeof cfg.flapSound === 'boolean'
+    && typeof cfg.flapQuiet === 'boolean' && Number.isFinite(cfg.flapVolume);
+  flapTestSupported = cfg.flapTest === true && cfg.splitFlap && cfg.flapSound;
+  const help = document.getElementById('flapHelp');
+  help.hidden = soundSupported;
+  help.textContent = flapSupported ? 'Update the ESP32 firmware to enable mechanical sound.'
+                                   : 'Update the ESP32 firmware to enable split-flap mode.';
+  selectFlapOption('flap', cfg.splitFlap);
+  document.getElementById('flapAudio').hidden = !soundSupported || !cfg.splitFlap;
+  document.getElementById('flapOptions').hidden = !cfg.splitFlap || !cfg.flapSound;
+  if (soundSupported) {
+    selectFlapOption('sound', cfg.flapSound);
+    selectFlapOption('quiet', cfg.flapQuiet);
+    document.getElementById('flapVolume').value = cfg.flapVolume;
+    showFlapVolume(cfg.flapVolume);
+    document.getElementById('flapQuietHelp').textContent = cfg.flapQuiet
+      ? 'Clicks are muted during chime quiet hours.'
+      : 'Clicks play whenever the display is active. The chime keeps its own schedule.';
+  }
   if (Number.isFinite(cfg.brightness)) syncBrightnessPreview(cfg.brightness);
   document.getElementById('scrollSpeed').value = cfg.scrollSpeed;
   document.getElementById('speedval').textContent = cfg.scrollSpeed + ' px/s';
@@ -230,10 +341,21 @@ function loadConfig(){
 }
 function saveConfig(params){
   const qs = new URLSearchParams(params).toString();
+  if ('flapVolume' in params) {
+    flapSaving++;
+    syncFlapTest();
+  }
   fetch('/config?' + qs).then(r => {
     if (!r.ok) throw new Error('HTTP ' + r.status);
-  }).then(() => loadConfig()).catch(() => {
+    return r.json();
+  }).then(applyConfig).catch(() => {
     showNotice('Failed to save setting to the board.');
+    if ('flapVolume' in params) loadConfig();
+  }).finally(() => {
+    if ('flapVolume' in params) {
+      flapSaving--;
+      syncFlapTest();
+    }
   });
 }
 function fmtNm(v){ return (v >= 10 ? v.toFixed(0) : v.toFixed(1)) + ' nm'; }

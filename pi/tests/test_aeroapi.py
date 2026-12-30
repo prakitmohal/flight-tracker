@@ -1,7 +1,8 @@
 import runpy
 import time
 import unittest
-from contextlib import ExitStack
+
+from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -12,6 +13,43 @@ import web_server
 
 
 class AeroApiTests(unittest.TestCase):
+    @patch.object(aeroapi.SESSION, "get")
+    def test_diagnostics_logs_each_request_without_credentials(self, get):
+        usage = Mock(status_code=200)
+        usage.json.return_value = {"total_cost": 1.25}
+        flight = Mock(status_code=200)
+        flight.json.return_value = {"flights": []}
+        get.side_effect = [usage, usage, flight]
+        sink = web_server.LogSink()
+        with redirect_stdout(web_server.Tee(sink, None)):
+            aeroapi.get_usage("private-key")
+            aeroapi.lookup_route_if_allowed("private-key", 5, "UAL123", "N123")
+            aeroapi.lookup_route_if_allowed("private-key", 5, "CFHRL", "C-FHRL")
+        log = sink.snapshot()["text"]
+        self.assertEqual(get.call_count, 3)
+        self.assertEqual(log.count(" started"), 3)
+        self.assertEqual(log.count("HTTP 200 in "), 3)
+        self.assertIn("GET /account/usage (usage refresh) started", log)
+        self.assertIn("GET /account/usage (quota check) started", log)
+        self.assertIn("GET /flights/UAL123 (flight lookup) started", log)
+        self.assertRegex(log, r"\[\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d.*?\] AeroAPI #\d+")
+        self.assertNotIn("private-key", log)
+
+    @patch.object(aeroapi.SESSION, "get")
+    def test_diagnostics_logs_http_and_network_errors(self, get):
+        rejected = Mock(status_code=429)
+        rejected.raise_for_status.side_effect = requests.HTTPError()
+        get.side_effect = [rejected, requests.Timeout()]
+        sink = web_server.LogSink()
+        with redirect_stdout(web_server.Tee(sink, None)):
+            with self.assertRaises(requests.HTTPError):
+                aeroapi.get_usage("key")
+            with self.assertRaises(requests.Timeout):
+                aeroapi.lookup_enroute_route("key", "DAL582")
+        log = sink.snapshot()["text"]
+        self.assertIn("HTTP 429 in ", log)
+        self.assertRegex(log, r"GET /flights/DAL582 .*Timeout after \d+ ms")
+
     @patch.object(aeroapi.SESSION, "get")
     def test_ineligible_identifiers_skip_all_requests(self, get):
         for ident in ("", " n123 "):

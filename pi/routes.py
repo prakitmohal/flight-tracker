@@ -1,5 +1,6 @@
 import csv, glob, math, os, subprocess, time
 import geopy.distance
+import aircraft_icons
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "standing-data")
 ROUTE_OVERRIDE_FILE = os.path.join(
@@ -92,6 +93,7 @@ def _load_airline(code):
 def init():
     global _last_pull
     _pull()
+    aircraft_icons.clear_data_cache()
     _last_pull = time.time()
     _load_airports()
     _load_route_overrides()

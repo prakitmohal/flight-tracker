@@ -6,6 +6,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+import aircraft_icons
 import aircraft_names
 
 # ---- Display layout & font settings ----
@@ -17,8 +18,8 @@ NAME_SCROLL_GAP = 24
 
 # Row positions on the 128x64 display. Change these to move a line vertically.
 FLIGHT_NUMBER_Y = 7
-ALTITUDE_HEADING_Y = 19
-ROUTE_Y = 31
+ALTITUDE_HEADING_Y = 31
+ROUTE_Y = 19
 AIRCRAFT_Y = 43
 AIRLINE_Y = 55
 
@@ -36,11 +37,6 @@ ARROW_LOGO = "→"
 UP_ARROW = "↑"
 DOWN_ARROW = "↓"
 
-DYNAMIC_TEXT_X = min(
-    FLIGHT_NUMBER_X, DISTANCE_X, ALTITUDE_X, HEADING_X, ROUTE_X
-)
-ROUTE_REGION_BOTTOM = ROUTE_Y + 7
-
 FONT_PATH = Path(__file__).with_name("fonts") / "7x13.bdf"
 LOGO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "airline-logos")
 
@@ -51,11 +47,19 @@ def init_font():
     return ImageFont.truetype(str(FONT_PATH), 13)
 
 
-@lru_cache(maxsize=128)
-def load_logo(flight_num, registration=None):
+def load_logo(message):
     import airlines
 
-    code = airlines.logo_code(flight_num, registration).upper()
+    code = airlines.logo_code(message.flightNum, message.registration)
+    if code:
+        logo = _airline_logo(code.upper())
+        if logo is not None:
+            return logo
+    return aircraft_icons.fallback(message.type_code, message.hex_code)
+
+
+@lru_cache(maxsize=128)
+def _airline_logo(code):
 
     try:
         names = sorted(os.listdir(LOGO_DIR))
@@ -67,7 +71,7 @@ def load_logo(flight_num, registration=None):
         if os.path.splitext(name)[0].upper() == code
     ]
 
-    for name in matches + ["jet-emoji.png"]:
+    for name in matches:
         try:
             logo = Image.open(os.path.join(LOGO_DIR, name)).convert("RGBA")
         except OSError:
@@ -129,11 +133,6 @@ def fmt_speed(speed):
     return f"{speed:.0f}kt"
 
 
-def fmt_route_line(origin, destination, speed):
-    route = f"{origin}{ARROW_LOGO}{destination}" if origin else ""
-    return " ".join(part for part in (route, fmt_speed(speed)) if part)
-
-
 def fmt_heading(track):
     directions = (
         "N ↑", "NE↗", "E →", "SE↘", "S ↓", "SW↙", "W ←", "NW↖",
@@ -149,14 +148,19 @@ def fmt_heading(track):
 
 # ---- Drawing & marquee generation ----
 
+def draw_arrow_field(d, x, y, text):
+    font = init_font()
+    for char in text:
+        offset = -1 if char in "←↑→↓↖↗↘↙" else 0
+        d.text((x, y + offset), char, font=font, fill="white", anchor="lm")
+        x += font.getlength(char)
+
+
 def draw_route_line(d, origin, destination, speed, y):
     route = f"{origin}{ARROW_LOGO}{destination}" if origin else ""
     speed_text = fmt_speed(speed)
     if route:
-        d.text(
-            (ROUTE_X, y), route, font=init_font(),
-            fill="white", anchor="lm",
-        )
+        draw_arrow_field(d, ROUTE_X, y, route)
     if speed_text:
         d.text(
             (SPEED_X, y), speed_text,
@@ -183,7 +187,7 @@ def render(m, timings=None):
     d.fontmode = "1"  # no antialiasing: crisper on an LED matrix
 
     # Logo: top left, with a 1px white border around it
-    logo = load_logo(m.flightNum, m.registration)
+    logo = load_logo(m)
     logo_color = 80
 
     if logo:
@@ -207,15 +211,9 @@ def render(m, timings=None):
 
     alt = fmt_alt(m.altitude, m.baro_rate)
     heading = fmt_heading(m.track)
-    d.text(
-        (ALTITUDE_X, ALTITUDE_HEADING_Y), alt,
-        font=init_font(), fill="white", anchor="lm",
-    )
+    draw_arrow_field(d, ALTITUDE_X, ALTITUDE_HEADING_Y, alt)
     if heading:
-        d.text(
-            (HEADING_X, ALTITUDE_HEADING_Y), heading,
-            font=init_font(), fill="white", anchor="lm",
-        )
+        draw_arrow_field(d, HEADING_X, ALTITUDE_HEADING_Y, heading)
 
     # Route stays right of the logo; airline and aircraft names are centered.
     draw_route_line(d, m.origin, m.destination, m.speed, ROUTE_Y)
@@ -236,17 +234,19 @@ def render(m, timings=None):
 def display_signature(m):
     import airlines
 
-    return (
-        airlines.display_flight(m.flightNum, m.registration),
-        airlines.logo_code(m.flightNum, m.registration),
-        fmt_distance(m.distance),
-        fmt_alt(m.altitude, m.baro_rate),
-        fmt_heading(m.track),
-        fmt_route_line(m.origin, m.destination, m.speed),
-        airlines.display_airline(m.flightNum, m.airline, m.registration),
-        aircraft_names.display_name(m.aircraft),
-        m.registration,
-    )
+    # Compare the actual transmitted values, plus the inputs to logo selection.
+    fields = {
+        "flight": airlines.display_flight(m.flightNum, m.registration) or "",
+        "origin": m.origin or "",
+        "destination": m.destination or "",
+        "distance": fmt_distance(m.distance),
+        "speed": fmt_speed(m.speed),
+        "altitude": fmt_alt(m.altitude, m.baro_rate),
+        "heading": fmt_heading(m.track),
+        "airline": airlines.display_airline(m.flightNum, m.airline, m.registration) or "",
+        "aircraft": aircraft_names.display_name(m.aircraft) or "",
+    }
+    return fields, m.flightNum, m.registration, m.type_code, m.hex_code
 
 
 def marquee_mask(text, y):

@@ -33,6 +33,19 @@ class ConnectionTests(unittest.TestCase):
     def post(self, path, **data):
         return requests.post(self.url + path, json=data, timeout=3)
 
+    def test_flap_sound_test_does_not_pause_tracking(self):
+        self.launch()
+        self.settings.update({"matrixHost": "matrix.local"})
+        with patch("web_server.urllib.request.urlopen") as upstream:
+            response = upstream.return_value.__enter__.return_value
+            response.status = 200
+            response.read.return_value = b"ok"
+            response.headers.get.return_value = "text/plain"
+            result = requests.get(self.url + "/do?c=flapTest", timeout=3)
+        self.assertEqual(result.text, "ok")
+        self.assertEqual(upstream.call_args.args[0].full_url, "http://matrix.local/do?c=flapTest")
+        self.assertFalse(self.state.is_paused())
+
     def test_setup(self):
         self.launch()
         self.assertTrue(requests.get(self.url, timeout=3).url.endswith("/connections"))

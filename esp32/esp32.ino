@@ -19,12 +19,11 @@ const char* HOSTNAME = "matrix-driver";
 #define PANEL_H     64
 #define PANEL_CHAIN 1
 #define TOTAL_W     (PANEL_W * PANEL_CHAIN)
-#define MAX_MARQUEE_WIDTH 4096
 #define MARQUEE_STALL_LOG_THRESHOLD_MS 150
 #define IMG_W       32
 #define IMG_H       32
 
-enum Mode : uint8_t { MODE_BLANK = 0, MODE_COLOR = 1, MODE_IMAGE = 2, MODE_FRAME = 3 };
+enum Mode : uint8_t { MODE_BLANK = 0, MODE_COLOR = 1, MODE_IMAGE = 2, MODE_FLIGHT = 3 };
 
 MatrixPanel_I2S_DMA *display = nullptr;
 GFXcanvas16 canvas(TOTAL_W, PANEL_H);   // off-screen drawing buffer
@@ -39,7 +38,6 @@ Mode mode = MODE_COLOR;
 uint16_t fillColor = 0x07E0;            // green (RGB565)
 uint16_t imgBuf[IMG_W * IMG_H];
 bool hasImage = false;
-bool frameBlank = false;   // true when the last Pi frame was all black
 bool alertBorderActive = false;
 bool alertBorderYellow = false;
 bool flip180 = false;
@@ -61,6 +59,7 @@ unsigned long lastMarqueeFrame = 0;
 // ---- Display ----
 
 void applyPower() {
+  if (!isOn) stopClicks();
   display->setBrightness8(isOn ? level : 0);
 }
 
@@ -172,7 +171,7 @@ void updateMarquees() {
 }
 
 void drawScreen() {
-  if (mode == MODE_FRAME) { present(); return; }
+  if (mode == MODE_FLIGHT) { present(); return; }
   canvas.fillScreen(0);   // start from black
 
   if (mode == MODE_COLOR) {
@@ -187,6 +186,16 @@ void drawScreen() {
 
   present();
 }
+
+static inline uint8_t hexVal(char c) {
+  return (c <= '9') ? (c - '0') : ((c | 0x20) - 'a' + 10);
+}
+
+static size_t marqueeBytes(uint16_t width, uint8_t height) {
+  return ((width + 7) / 8) * height;
+}
+
+#include "flight_display.h"
 
 // ---- Persistent Storage ----
 
@@ -210,6 +219,10 @@ void loadState() {
   fillColor = prefs.getUShort("color", 0x07E0);
   hasImage = prefs.getBool("has", false);
   if (hasImage) prefs.getBytes("img", imgBuf, sizeof(imgBuf));
+  FlightDisplay::splitFlap = prefs.getBool("splitFlap", false);
+  flapSound = prefs.getBool("flapSound", false);
+  flapQuiet = prefs.getBool("flapQuiet", true);
+  flapVolume = prefs.getUChar("flapVolume", 25);
   flip180 = prefs.getBool("flip180", false);
   level = prefs.getUChar("brightness", 60);
   marqueeSpeed = constrain(prefs.getUChar("mspeed", 20), 1, 60);
@@ -235,6 +248,7 @@ void handleImage() {
     server.send(400, "text/plain", "Bad image size");
     return;
   }
+  FlightDisplay::reset();
   clearMarquees();
   for (int i = 0; i < IMG_W * IMG_H; i++) {
     imgBuf[i] = (uint16_t) strtol(hex.substring(i * 4, i * 4 + 4).c_str(), NULL, 16);
@@ -253,6 +267,7 @@ void handleColor() {
     server.send(400, "text/plain", "Bad color");
     return;
   }
+  FlightDisplay::reset();
   clearMarquees();
   long rgb = strtol(hex.c_str(), NULL, 16);
   uint8_t r = (rgb >> 16) & 0xFF;
@@ -269,8 +284,21 @@ void handleCommand() {
 
   if      (c == "on")    { isOn = true;  applyPower(); }
   else if (c == "off")   { isOn = false; applyPower(); }
-  else if (c == "clear") { clearMarquees(); mode = MODE_BLANK; saveState(); drawScreen(); }
+  else if (c == "clear") {
+    FlightDisplay::reset();
+    clearMarquees();
+    mode = MODE_BLANK;
+    drawScreen();
+  }
   else if (c == "chime") { requestChime(); }
+  else if (c == "flapTest") {
+    if (!audioReady) return server.send(503, "text/plain", "Audio unavailable");
+    if (!FlightDisplay::splitFlap || !flapSound || !flapVolume)
+      return server.send(409, "text/plain", "Enable mechanical sound and raise the volume");
+    if (FlightDisplay::testPlaying())
+      return server.send(409, "text/plain", "Test already playing");
+    FlightDisplay::testClicks();
+  }
 
   server.send(200, "text/plain", "ok");
 }
@@ -284,7 +312,6 @@ void handleAlertBorder() {
     alertBorderActive = active;
     alertBorderYellow = yellow;
     if (active) {
-      frameBlank = false;
       drawAlertBorder();
       if (!wasActive && server.arg("chime") == "1") requestChime();
     } else {
@@ -294,203 +321,6 @@ void handleAlertBorder() {
   server.send(200, "text/plain", "ok");
 }
 
-static inline uint8_t hexVal(char c) {
-  return (c <= '9') ? (c - '0') : ((c | 0x20) - 'a' + 10);
-}
-
-void handleFrame() {
-  const String &hex = server.arg("plain");
-  if (hex.length() != TOTAL_W * PANEL_H * 4) {
-    server.send(400, "text/plain", "Bad frame size");
-    return;
-  }
-
-  if (server.arg("preserveMarquee") != "1") clearMarquees();
-  uint16_t *buf = canvas.getBuffer();
-  const char *h = hex.c_str();
-  uint16_t any = 0;
-  for (int i = 0; i < TOTAL_W * PANEL_H; i++) {
-    buf[i] = (hexVal(h[0]) << 12) | (hexVal(h[1]) << 8) |
-             (hexVal(h[2]) << 4)  |  hexVal(h[3]);
-    any |= buf[i];
-    h += 4;
-  }
-  frameBlank = (any == 0);
-
-  mode = MODE_FRAME;   // deliberately not saved to flash
-  present();
-  server.send(200, "text/plain", "ok");
-}
-
-void handleRegion() {
-  unsigned long handlerStarted = micros();
-  long regionX = server.arg("x").toInt();
-  long regionY = server.arg("y").toInt();
-  long regionW = server.arg("w").toInt();
-  long regionH = server.arg("h").toInt();
-  if (regionX < 0 || regionY < 0 || regionW <= 0 || regionH <= 0 ||
-      regionX >= TOTAL_W || regionY >= PANEL_H ||
-      regionW > TOTAL_W - regionX || regionH > PANEL_H - regionY) {
-    server.send(400, "text/plain", "Bad region dimensions");
-    return;
-  }
-
-  const String &hex = server.arg("plain");
-  size_t expectedLength = (size_t)regionW * (size_t)regionH * 4;
-  if (hex.length() != expectedLength) {
-    server.send(400, "text/plain", "Bad region size");
-    return;
-  }
-
-  uint16_t *buf = canvas.getBuffer();
-  const char *hexPtr = hex.c_str();
-  unsigned long decodeStarted = micros();
-  for (long y = 0; y < regionH; y++) {
-    for (long x = 0; x < regionW; x++) {
-      buf[(regionY + y) * TOTAL_W + regionX + x] =
-          (hexVal(hexPtr[0]) << 12) | (hexVal(hexPtr[1]) << 8) |
-          (hexVal(hexPtr[2]) << 4) | hexVal(hexPtr[3]);
-      hexPtr += 4;
-    }
-  }
-  unsigned long decodedAt = micros();
-
-  frameBlank = false;
-  mode = MODE_FRAME;
-  presentRegion(regionX, regionY, regionW, regionH);
-  unsigned long presentedAt = micros();
-  server.send(200, "text/plain", "ok");
-  unsigned long handlerFinished = micros();
-  Serial.printf(
-      "region %ldx%ld bytes=%u decode=%luus present=%luus handler=%luus\n",
-      regionW, regionH, (unsigned int)hex.length(),
-      decodedAt - decodeStarted, presentedAt - decodedAt,
-      handlerFinished - handlerStarted);
-}
-
-void handleDynamicRegion() {
-  unsigned long handlerStarted = micros();
-  long regionX = server.arg("x").toInt();
-  long regionY = server.arg("y").toInt();
-  long regionW = server.arg("w").toInt();
-  long regionH = server.arg("h").toInt();
-  if (regionX < 0 || regionY < 0 || regionW <= 0 || regionH <= 0 ||
-      regionX >= TOTAL_W || regionY >= PANEL_H ||
-      regionW > TOTAL_W - regionX || regionH > PANEL_H - regionY) {
-    server.send(400, "text/plain", "Bad dynamic dimensions");
-    return;
-  }
-
-  const String &hex = server.arg("plain");
-  size_t rowBytes = ((size_t)regionW + 7) / 8;
-  size_t expectedLength = rowBytes * (size_t)regionH * 2;
-  if (hex.length() != expectedLength) {
-    server.send(400, "text/plain", "Bad dynamic mask size");
-    return;
-  }
-
-  uint16_t *buf = canvas.getBuffer();
-  const char *hexPtr = hex.c_str();
-  unsigned long decodeStarted = micros();
-  for (long y = 0; y < regionH; y++) {
-    for (size_t byteX = 0; byteX < rowBytes; byteX++) {
-      uint8_t mask = (hexVal(hexPtr[0]) << 4) | hexVal(hexPtr[1]);
-      hexPtr += 2;
-      for (int bit = 0; bit < 8; bit++) {
-        long x = (long)(byteX * 8 + bit);
-        if (x >= regionW) break;
-        buf[(regionY + y) * TOTAL_W + regionX + x] =
-            (mask & (0x80 >> bit)) ? 0xFFFF : 0;
-      }
-    }
-  }
-  unsigned long decodedAt = micros();
-
-  frameBlank = false;
-  mode = MODE_FRAME;
-  presentRegion(regionX, regionY, regionW, regionH);
-  unsigned long presentedAt = micros();
-  server.send(200, "text/plain", "ok");
-  unsigned long handlerFinished = micros();
-  Serial.printf(
-      "dynamic %ldx%ld chars=%u decode=%luus present=%luus handler=%luus\n",
-      regionW, regionH, (unsigned int)hex.length(),
-      decodedAt - decodeStarted, presentedAt - decodedAt,
-      handlerFinished - handlerStarted);
-}
-
-static size_t marqueeBytes(uint16_t width, uint8_t height) {
-  return ((width + 7) / 8) * height;
-}
-
-static bool validMarquee(long width, long top, long height) {
-  return width == 0 ? top == 0 && height == 0 :
-      width > 0 && width <= MAX_MARQUEE_WIDTH &&
-      top >= 0 && top < PANEL_H && height > 0 &&
-      height <= PANEL_H - top;
-}
-
-static void decodeHexBytes(const char *&hex, uint8_t *output, size_t count) {
-  for (size_t i = 0; i < count; i++) {
-    output[i] = (hexVal(hex[0]) << 4) | hexVal(hex[1]);
-    hex += 2;
-  }
-}
-
-void handleMarquee() {
-  long aw = server.arg("aw").toInt();
-  long at = server.arg("at").toInt();
-  long ah = server.arg("ah").toInt();
-  long cw = server.arg("cw").toInt();
-  long ct = server.arg("ct").toInt();
-  long ch = server.arg("ch").toInt();
-
-  bool airlineValid = validMarquee(aw, at, ah);
-  bool aircraftValid = validMarquee(cw, ct, ch);
-  if (!airlineValid || !aircraftValid || (aw == 0 && cw == 0)) {
-    server.send(400, "text/plain", "Bad marquee dimensions");
-    return;
-  }
-
-  size_t airlineSize = marqueeBytes((uint16_t)aw, (uint8_t)ah);
-  size_t aircraftSize = marqueeBytes((uint16_t)cw, (uint8_t)ch);
-  const String &hex = server.arg("plain");
-  if (hex.length() != (airlineSize + aircraftSize) * 2) {
-    server.send(400, "text/plain", "Bad marquee size");
-    return;
-  }
-
-  uint8_t *airlineBitmap = airlineSize ? (uint8_t *)malloc(airlineSize) : nullptr;
-  uint8_t *aircraftBitmap = aircraftSize ? (uint8_t *)malloc(aircraftSize) : nullptr;
-  if ((airlineSize && !airlineBitmap) || (aircraftSize && !aircraftBitmap)) {
-    free(airlineBitmap);
-    free(aircraftBitmap);
-    server.send(500, "text/plain", "Not enough memory for marquee");
-    return;
-  }
-
-  const char *h = hex.c_str();
-  if (airlineBitmap) decodeHexBytes(h, airlineBitmap, airlineSize);
-  if (aircraftBitmap) decodeHexBytes(h, aircraftBitmap, aircraftSize);
-
-  clearMarquees();
-  airlineMarquee.bitmap = airlineBitmap;
-  airlineMarquee.width = (uint16_t)aw;
-  airlineMarquee.top = (uint8_t)at;
-  airlineMarquee.height = (uint8_t)ah;
-  airlineMarquee.offset = 0;
-  aircraftMarquee.bitmap = aircraftBitmap;
-  aircraftMarquee.width = (uint16_t)cw;
-  aircraftMarquee.top = (uint8_t)ct;
-  aircraftMarquee.height = (uint8_t)ch;
-  aircraftMarquee.offset = 0;
-  marqueeActive = true;
-  mode = MODE_FRAME;
-  frameBlank = false;
-  lastMarqueeFrame = millis();
-  renderMarquees();
-  server.send(200, "text/plain", "ok");
-}
 
 void handleVolume() {
   if (server.hasArg("v")) {
@@ -505,6 +335,31 @@ void handleVolume() {
 void handleConfig() {
   bool changed = false;
   bool flipped = false;
+  if (server.hasArg("splitFlap")) {
+    String value = server.arg("splitFlap");
+    bool enabled = value == "1" || value == "true";
+    if (enabled != FlightDisplay::splitFlap) {
+      FlightDisplay::splitFlap = enabled;
+      changed = true;
+      if (!enabled) FlightDisplay::update();
+    }
+  }
+  if (server.hasArg("flapSound")) {
+    bool enabled = server.arg("flapSound") == "1";
+    changed |= enabled != flapSound;
+    flapSound = enabled;
+  }
+  if (server.hasArg("flapQuiet")) {
+    bool respect = server.arg("flapQuiet") == "1";
+    if (respect && !flapQuiet) stopClicks();
+    changed |= respect != flapQuiet;
+    flapQuiet = respect;
+  }
+  if (server.hasArg("flapVolume")) {
+    uint8_t volume = constrain(server.arg("flapVolume").toInt(), 0, 100);
+    changed |= volume != flapVolume;
+    flapVolume = volume;
+  }
   if (server.hasArg("flip180")) {
     String val = server.arg("flip180");
     bool nextFlip = (val == "1" || val == "true");
@@ -523,6 +378,11 @@ void handleConfig() {
   }
   if (changed) {
     prefs.begin("matrix", false);
+    if (!FlightDisplay::splitFlap || !flapSound || !flapVolume) stopClicks();
+    prefs.putBool("splitFlap", FlightDisplay::splitFlap);
+    prefs.putBool("flapSound", flapSound);
+    prefs.putBool("flapQuiet", flapQuiet);
+    prefs.putUChar("flapVolume", flapVolume);
     prefs.putBool("flip180", flip180);
     prefs.putUChar("mspeed", marqueeSpeed);
     prefs.end();
@@ -530,6 +390,15 @@ void handleConfig() {
   }
   String s = "{\"flip180\":";
   s += flip180 ? "true" : "false";
+  s += ",\"splitFlap\":";
+  s += FlightDisplay::splitFlap ? "true" : "false";
+  s += ",\"flapSound\":";
+  s += flapSound ? "true" : "false";
+  s += ",\"flapQuiet\":";
+  s += flapQuiet ? "true" : "false";
+  s += ",\"flapVolume\":";
+  s += String(flapVolume);
+  s += ",\"flapTest\":true";
   s += ",\"scrollSpeed\":";
   s += String(marqueeSpeed);
   s += ",\"brightness\":";
@@ -553,7 +422,7 @@ void handleStatus() {
   switch (mode) {
     case MODE_COLOR: m = "color"; break;
     case MODE_IMAGE: m = "image"; break;
-    case MODE_FRAME: m = frameBlank ? "blank" : "flight"; break;
+    case MODE_FLIGHT: m = "flight"; break;
     default:         m = "blank"; break;
   }
   String s = "{\"on\":";
@@ -600,10 +469,8 @@ void setup() {
   server.on("/alert", handleAlertBorder);
   server.on("/vol", handleVolume);
   server.on("/config", handleConfig);
-  server.on("/frame", HTTP_POST, handleFrame);
-  server.on("/region", HTTP_POST, handleRegion);
-  server.on("/dynamic", HTTP_POST, handleDynamicRegion);
-  server.on("/marquee", HTTP_POST, handleMarquee);
+  FlightDisplay::begin();
+  server.on("/flight", HTTP_POST, FlightDisplay::handle);
   server.on("/heartbeat", handleHeartbeat);
   server.on("/do", handleCommand);
   server.on("/color", handleColor);
@@ -635,6 +502,7 @@ void setup() {
 void loop() {
   server.handleClient();
   ArduinoOTA.handle();
+  FlightDisplay::update();
   updateMarquees();
   if (!pythonHeartbeatTimedOut &&
       millis() - lastPythonHeartbeat >= PYTHON_HEARTBEAT_TIMEOUT_MS) {

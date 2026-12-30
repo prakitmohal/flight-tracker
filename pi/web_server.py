@@ -294,9 +294,9 @@ class TrackerState:
             return data
 
     def set_preview(self, frame, marquee=None):
-        # Incremental text updates leave the two scrolling bitmaps unchanged.
+        # Keep preview scrolling continuous across telemetry updates.
         with self._lock:
-            if self._marquee is not marquee:
+            if self._marquee != marquee:
                 self._marquee = marquee
                 self._marquee_version = time.time_ns() // 1000
             self._preview = frame
@@ -476,8 +476,16 @@ def make_handler(base_url, tracker_state=None, tracker_settings=None, verbose=Fa
             self.send_header("Content-Length", str(len(body)))
             if no_store:
                 self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
+            self.finish_response(body)
+
+        def finish_response(self, body=b""):
+            try:
+                self.end_headers()
+                if body:
+                    self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                # The browser left before the response finished.
+                self.close_connection = True
 
         def send_json(self, status_code, payload):
             body = json.dumps(payload).encode("utf-8")
@@ -571,7 +579,7 @@ def make_handler(base_url, tracker_state=None, tracker_settings=None, verbose=Fa
             if path == "/" and not connections.ready(settings.get()):
                 self.send_response(302)
                 self.send_header("Location", "/connections")
-                self.end_headers()
+                self.finish_response()
                 return
             if path in PAGE_ROUTES:
                 page, content_type = PAGE_ROUTES[path]
