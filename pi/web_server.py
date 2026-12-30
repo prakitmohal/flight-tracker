@@ -1,5 +1,6 @@
 import argparse
 import connections
+import renderer
 import aeroapi
 from collections import deque
 import io
@@ -20,6 +21,7 @@ MAX_POST_BYTES = 64 * 1024
 
 DEFAULT_SETTINGS = {
     **connections.DEFAULTS,
+    "layout": renderer.DEFAULT_LAYOUT,
     "alertDistanceNm": 1.5,
     "highAltitudeFt": 20000,
     "aeroapiEnabled": False,
@@ -138,6 +140,7 @@ def _validate_day_time(value, allow_empty=True):
 
 SETTING_VALIDATORS = {
     **connections.VALIDATORS,
+    "layout": renderer.validate_layout,
     "alertDistanceNm": _validate_alert_distance,
     "highAltitudeFt": _validate_high_altitude,
     "aeroapiEnabled": _validate_aeroapi_enabled,
@@ -269,6 +272,7 @@ class TrackerState:
         self._feeder_error = None
         self._preview = None
         self._preview_version = 0
+        self._source = None
         self._marquee = None
         self._marquee_version = 0
         self.scroll_speed = None
@@ -293,12 +297,13 @@ class TrackerState:
                     data["marquee"] = self._marquee
             return data
 
-    def set_preview(self, frame, marquee=None):
+    def set_preview(self, frame, marquee=None, *, source=None):
         # Keep preview scrolling continuous across telemetry updates.
         with self._lock:
             if self._marquee != marquee:
                 self._marquee = marquee
                 self._marquee_version = time.time_ns() // 1000
+            self._source = source
             self._preview = frame
             self._preview_version += 1
 
@@ -306,6 +311,11 @@ class TrackerState:
         with self._lock:
             self._border = border
             self._preview_version += 1
+
+    def layout_source(self):
+        with self._lock:
+            if self._preview is not None and not self._paused and not self._feeder_error:
+                return self._source
 
     def preview_png(self):
         with self._lock:
@@ -626,6 +636,29 @@ def make_handler(base_url, tracker_state=None, tracker_settings=None, verbose=Fa
                 self.send_json(403, {"error": "Use the tracker page to change settings"})
                 return
             path = urllib.parse.urlsplit(self.path).path
+            if path == "/layout-preview":
+                body = self.read_body()
+                if body is None:
+                    return
+                try:
+                    layout = renderer.validate_layout(json.loads(body))
+                except ValueError as exc:
+                    self.send_json(400, {"error": str(exc)})
+                    return
+                source = tracker_state.layout_source() if tracker_state else None
+                if source:
+                    fields, logo = source
+                else:
+                    from PIL import Image
+                    fields = dict(flight="AA799", distance="9.4nm", origin="CLT",
+                                  destination="BUF", speed="384kt", altitude="25000ft",
+                                  heading="N \u2191", aircraft="737-800", airline="AMERICAN AIRLINES")
+                    logo = Image.new("RGB", (34, 34), "#153451")
+                frame = renderer.render_fields(dict(fields, layout=layout), logo)
+                data = io.BytesIO()
+                frame.save(data, format="PNG")
+                self.send_bytes(200, data.getvalue(), "image/png", no_store=True)
+                return
             if path.startswith("/connections/test/"):
                 try:
                     message = connections.probe(path.split("/")[-1], settings.get())

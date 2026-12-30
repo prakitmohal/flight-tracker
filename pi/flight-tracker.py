@@ -100,17 +100,19 @@ def show_message(board, message, duration=None, timings=None, *, new_flight=True
     logo = renderer.load_logo(message)
     board.send_flight(fields, logo, timings=timings)
     if preview is not None:
-        frame = renderer.render(message, timings=timings)
-        preview.set_preview(frame, renderer.build_marquee_payload(message))
+        frame = renderer.render_fields(fields, logo, timings)
+        preview.set_preview(frame, renderer.build_marquee_payload(message, fields["layout"]),
+                            source=(fields, logo))
     if duration is not None:
         time.sleep(duration)
 
 
-def display_flight_once(board, message, display_duration=0, *, chime_allowed=False):
+def display_flight_once(board, message, display_duration=0, *, chime_allowed=False, layout=None):
     print(message)
     try:
         board.send_heartbeat(True)
-        show_message(board, message, display_duration, chime_allowed=chime_allowed)
+        show_message(board, message, display_duration, chime_allowed=chime_allowed,
+                     signature=renderer.display_signature(message, layout))
     except requests.RequestException as e:
         print("Board update failed:", e)
 
@@ -174,7 +176,7 @@ def run_single_flight(callsign, board, feeder_session, feeder_url, my_coords, pa
         return 0
 
     display_duration = one_off_duration(flight_run_time, settings)
-    display_flight_once(board, message, display_duration=display_duration,
+    display_flight_once(board, message, display_duration=display_duration, layout=settings.get("layout"),
                         chime_allowed=is_chime_scheduled(flight_run_time, settings))
     if not is_display_scheduled(datetime.datetime.now(), settings):
         board.blank_screen()
@@ -654,7 +656,7 @@ def track(tracker_state, tracker_settings, feeder_session, board_cleanup):
             with tracker_state.board_lock:
                 if not tracker_state.is_paused():
                     try:
-                        signature = renderer.display_signature(message)
+                        signature = renderer.display_signature(message, current_settings.get("layout"))
                         if new_flight or signature != last_display_signature:
                             if new_flight:
                                 print("\nGathering info on flight", flight_num)

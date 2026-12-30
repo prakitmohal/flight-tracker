@@ -16,21 +16,25 @@ LOGO_SIZE = 34
 NAME_WIDTH = 124
 NAME_SCROLL_GAP = 24
 
-# Row positions on the 128x64 display. Change these to move a line vertically.
-FLIGHT_NUMBER_Y = 7
-ALTITUDE_HEADING_Y = 31
-ROUTE_Y = 19
-AIRCRAFT_Y = 43
-AIRLINE_Y = 55
+# Left edge and vertical midpoint. Names stay centered or scroll full-width.
+DEFAULT_LAYOUT = {
+    "flight": [37, 8], "distance": [92, 8],
+    "route": [37, 20], "speed": [92, 20],
+    "altitude": [37, 32], "heading": [106, 32],
+    "aircraft": [64, 44], "airline": [64, 56],
+}
 
-# Column positions for the six data fields on the first three lines.
-FLIGHT_NUMBER_X = 37
-ALTITUDE_X = 37
-ROUTE_X = 37
 
-DISTANCE_X = 92
-HEADING_X = 106
-SPEED_X = 92
+def validate_layout(layout):
+    if not isinstance(layout, dict) or layout.keys() != DEFAULT_LAYOUT.keys():
+        raise ValueError("Expected all eight layout fields")
+    for key, pair in layout.items():
+        if (not isinstance(pair, list) or len(pair) != 2
+                or any(type(n) is not int for n in pair)
+                or not 0 <= pair[0] <= 121 or not 6 <= pair[1] <= 58
+                or (key in ("aircraft", "airline") and pair[0] != 64)):
+            raise ValueError(f"Invalid position for {key}")
+    return {key: pair.copy() for key, pair in layout.items()}
 
 
 ARROW_LOGO = "→"
@@ -156,19 +160,6 @@ def draw_arrow_field(d, x, y, text):
         x += font.getlength(char)
 
 
-def draw_route_line(d, origin, destination, speed, y):
-    route = f"{origin}{ARROW_LOGO}{destination}" if origin else ""
-    speed_text = fmt_speed(speed)
-    if route:
-        draw_arrow_field(d, ROUTE_X, y, route)
-    if speed_text:
-        d.text(
-            (SPEED_X, y), speed_text,
-            font=init_font(),
-            fill="white", anchor="lm",
-        )
-
-
 def draw_name(d, text, y):
     f = init_font()
     text_width = d.textlength(text, font=f)
@@ -178,8 +169,12 @@ def draw_name(d, text, y):
         d.text((2, y), text, font=f, fill="white", anchor="lm")
 
 
-def render(m, timings=None):
-    import airlines
+def render(m, timings=None, layout=None):
+    return render_fields(display_signature(m, layout)[0], load_logo(m), timings)
+
+
+def render_fields(fields, logo, timings=None):
+    layout = fields["layout"]
 
     started = time.monotonic()
     img = Image.new("RGB", (W, H), "black")
@@ -187,7 +182,6 @@ def render(m, timings=None):
     d.fontmode = "1"  # no antialiasing: crisper on an LED matrix
 
     # Logo: top left, with a 1px white border around it
-    logo = load_logo(m)
     logo_color = 80
 
     if logo:
@@ -197,45 +191,24 @@ def render(m, timings=None):
         )
         img.paste(logo, (1, 1))
 
-    # Lines 1-3: right of the logo
-    flight = airlines.display_flight(m.flightNum, m.registration)
-    distance = fmt_distance(m.distance)
-    d.text(
-        (FLIGHT_NUMBER_X, FLIGHT_NUMBER_Y), flight,
-        font=init_font(), fill="white", anchor="lm",
-    )
-    d.text(
-        (DISTANCE_X, FLIGHT_NUMBER_Y), distance,
-        font=init_font(), fill="white", anchor="lm",
-    )
-
-    alt = fmt_alt(m.altitude, m.baro_rate)
-    heading = fmt_heading(m.track)
-    draw_arrow_field(d, ALTITUDE_X, ALTITUDE_HEADING_Y, alt)
-    if heading:
-        draw_arrow_field(d, HEADING_X, ALTITUDE_HEADING_Y, heading)
-
-    # Route stays right of the logo; airline and aircraft names are centered.
-    draw_route_line(d, m.origin, m.destination, m.speed, ROUTE_Y)
-
-    airline = airlines.display_airline(m.flightNum, m.airline, m.registration)
-    if airline:
-        draw_name(d, airline, AIRLINE_Y)
-
-    aircraft = aircraft_names.display_name(m.aircraft)
-    if aircraft:
-        draw_name(d, aircraft, AIRCRAFT_Y)
+    route = fields["origin"] + ARROW_LOGO + fields["destination"] if fields["origin"] else ""
+    for key in ("flight", "distance", "route", "speed", "altitude", "heading"):
+        draw_arrow_field(d, *layout[key], route if key == "route" else fields[key])
+    for key in ("aircraft", "airline"):
+        if fields[key]:
+            draw_name(d, fields[key], layout[key][1])
 
     if timings is not None:
         timings["render"] = time.monotonic() - started
     return img
 
 
-def display_signature(m):
+def display_signature(m, layout=None):
     import airlines
 
     # Compare the actual transmitted values, plus the inputs to logo selection.
     fields = {
+        "layout": layout or DEFAULT_LAYOUT,
         "flight": airlines.display_flight(m.flightNum, m.registration) or "",
         "origin": m.origin or "",
         "destination": m.destination or "",
@@ -243,7 +216,7 @@ def display_signature(m):
         "speed": fmt_speed(m.speed),
         "altitude": fmt_alt(m.altitude, m.baro_rate),
         "heading": fmt_heading(m.track),
-        "airline": airlines.display_airline(m.flightNum, m.airline, m.registration) or "",
+        "airline": airlines.display_airline(m.flightNum, m.airline, m.registration).upper() or "",
         "aircraft": aircraft_names.display_name(m.aircraft) or "",
     }
     return fields, m.flightNum, m.registration, m.type_code, m.hex_code
@@ -282,13 +255,14 @@ def marquee_mask(text, y):
     }
 
 
-def build_marquee_payload(m):
+def build_marquee_payload(m, layout=None):
+    layout = layout or DEFAULT_LAYOUT
     import airlines
 
-    airline = airlines.display_airline(m.flightNum, m.airline, m.registration)
+    airline = airlines.display_airline(m.flightNum, m.airline, m.registration).upper()
     aircraft = aircraft_names.display_name(m.aircraft)
-    airline_mask = marquee_mask(airline, AIRLINE_Y) if airline else None
-    aircraft_mask = marquee_mask(aircraft, AIRCRAFT_Y) if aircraft else None
+    airline_mask = marquee_mask(airline, layout["airline"][1]) if airline else None
+    aircraft_mask = marquee_mask(aircraft, layout["aircraft"][1]) if aircraft else None
     if not airline_mask and not aircraft_mask:
         return None
 

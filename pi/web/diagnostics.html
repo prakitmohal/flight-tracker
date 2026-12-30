@@ -69,6 +69,28 @@
       </section>
 
       </div>
+      <details class="card" id="flightLayout">
+        <summary>Board layout</summary>
+        <p class="card-desc">X moves the left edge. Y moves the middle of each line. Names stay centered and scroll when long.</p>
+        <form id="layoutEditor">
+          <div class="position-grid">
+            <table id="positions">
+              <thead><tr><th>Field</th><th>X</th><th>Y</th></tr></thead>
+              <tbody></tbody>
+            </table>
+            <div class="position-preview">
+              <img id="layoutImage" alt="Board layout preview" width="128" height="64">
+              <p class="card-desc">Preview uses the latest flight or a sample when idle. Check for overlap and clipped text before applying.</p>
+              <div class="position-actions">
+                <button class="btn btn-primary" type="submit" disabled>Apply to board</button>
+                <button class="btn" type="button" id="layoutReset" disabled>Reset to defaults</button>
+              </div>
+              <p class="card-desc" id="layoutStatus" role="status">Loading positions...</p>
+            </div>
+          </div>
+        </form>
+      </details>
+
       <div class="log-toolbar">
         <span class="log-status" id="logStatus">Loading...</span>
         <div class="btn-group">
@@ -95,6 +117,108 @@
 
 <script src="/nav.js"></script>
 <script>
+function initLayout(saved, defaults) {
+  const form = document.getElementById('layoutEditor');
+  const rows = form.querySelector('tbody');
+  const image = document.getElementById('layoutImage');
+  const status = document.getElementById('layoutStatus');
+  const reset = document.getElementById('layoutReset');
+  const apply = form.querySelector('[type=submit]');
+  const labels = {flight:'Flight number', distance:'Distance', route:'Route', speed:'Speed',
+                  altitude:'Altitude', heading:'Heading', aircraft:'Aircraft', airline:'Airline'};
+  const inputs = {};
+  for (const [key, label] of Object.entries(labels)) {
+    const row = rows.insertRow();
+    row.insertCell().textContent = label;
+    inputs[key] = saved[key].map((value, axis) => {
+      const cell = row.insertCell();
+      if (!axis && (key === 'aircraft' || key === 'airline')) {
+        cell.textContent = 'Center';
+        return null;
+      }
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.className = 'num-input';
+      input.required = true;
+      input.min = axis ? 6 : 0;
+      input.max = axis ? 58 : 121;
+      input.value = value;
+      input.setAttribute('aria-label', label + (axis ? ' Y' : ' X'));
+      cell.append(input);
+      return input;
+    });
+  }
+  const values = () => Object.fromEntries(Object.entries(inputs).map(([key, pair]) =>
+    [key, pair.map(input => input ? input.valueAsNumber : 64)]));
+  const post = (url, body) => fetch(url, {method:'POST', headers:{'Content-Type':'application/json'},
+                                        body:JSON.stringify(body)});
+  let timer, version = 0;
+  function preview() {
+    const request = ++version;
+    clearTimeout(timer);
+    if (!form.checkValidity()) {
+      status.textContent = 'Enter whole pixels from 0 to 121 for X and 6 to 58 for Y.';
+      return;
+    }
+    status.textContent = JSON.stringify(values()) === JSON.stringify(saved)
+      ? 'Showing saved positions.' : 'Preview only. Apply to save these positions.';
+    timer = setTimeout(async () => {
+      try {
+        const response = await post('/layout-preview', values());
+        if (!response.ok) throw Error();
+        const blob = await response.blob();
+        if (request !== version) return;
+        if (image.src) URL.revokeObjectURL(image.src);
+        image.src = URL.createObjectURL(blob);
+      } catch {
+        if (request === version) status.textContent = 'Preview unavailable. Check the Pi connection.';
+      }
+    }, 100);
+  }
+  form.oninput = preview;
+  reset.onclick = () => {
+    for (const [key, pair] of Object.entries(inputs)) {
+      pair.forEach((input, axis) => { if (input) input.value = defaults[key][axis]; });
+    }
+    preview();
+  };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const layout = values();
+    apply.disabled = true;
+    status.textContent = 'Saving positions...';
+    try {
+      const response = await post('/settings', {layout});
+      if (!response.ok) throw Error();
+      saved = layout;
+      status.textContent = JSON.stringify(values()) === JSON.stringify(saved)
+        ? 'Saved. The board updates on the next flight refresh.' : 'Newer edits are still in preview.';
+    } catch {
+      status.textContent = 'Could not save positions. Check the Pi connection and try again.';
+    } finally {
+      apply.disabled = false;
+    }
+  };
+  reset.disabled = apply.disabled = false;
+  preview();
+}
+
+const layoutPanel = document.getElementById('flightLayout');
+layoutPanel.addEventListener('toggle', async () => {
+  if (!layoutPanel.open || layoutPanel.dataset.loaded) return;
+  layoutPanel.dataset.loaded = 'true';
+  try {
+    const response = await fetch('/settings');
+    if (!response.ok) throw Error();
+    const data = await response.json();
+    initLayout(data.values.layout, data.defaults.layout);
+  } catch {
+    delete layoutPanel.dataset.loaded;
+    document.getElementById('layoutStatus').textContent =
+      'Could not load positions. Close and reopen Board layout to retry.';
+  }
+});
+
 function status(t){ document.getElementById('status').textContent = t; }
 
 

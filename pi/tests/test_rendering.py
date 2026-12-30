@@ -29,3 +29,24 @@ class RenderingTests(unittest.TestCase):
         with patch("renderer.render") as render:
             tracker["show_message"](Mock(), message)
         render.assert_not_called()
+
+    def test_layout_moves_preview_and_marquee_without_changing_flight(self):
+        message = tracker["Message"]("ZZZ1", 3000, "Test", "A long aircraft description",
+                                     "ORD", "EWR", 90, None, 1.2, 250)
+        layout = dict(renderer.DEFAULT_LAYOUT, aircraft=[64, 45], flight=[39, 8])
+        before = renderer.display_signature(message)
+        after = renderer.display_signature(message, layout)
+        self.assertNotEqual(before, after)
+        self.assertEqual(after[0]["layout"], layout)
+        self.assertNotEqual(renderer.render(message).tobytes(),
+                            renderer.render(message, layout=layout).tobytes())
+        old = renderer.build_marquee_payload(message)[0]
+        new = renderer.build_marquee_payload(message, layout)[0]
+        self.assertEqual(new["ct"], old["ct"] + 1)
+
+    def test_layout_rejects_invalid_coordinates(self):
+        for pair in ([0, 5], [0, 59], [122, 7], [-1, 7], [True, 7], [1.5, 7], [0]):
+            with self.subTest(pair=pair), self.assertRaises(ValueError):
+                renderer.validate_layout(dict(renderer.DEFAULT_LAYOUT, flight=pair))
+        with self.assertRaises(ValueError):
+            renderer.validate_layout({})

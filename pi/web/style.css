@@ -767,3 +767,23 @@ input[type="file"] { width: 100%; }
   .flap-control .setting-row { width: 100%; }
   #flapTest { width: 100%; min-width: 0; }
 }
+
+#flightLayout summary { cursor: pointer; font-weight: 600; }
+#flightLayout[open] summary { margin-bottom: 14px; }
+.position-grid {
+  display: grid;
+  grid-template-columns: minmax(250px, 2fr) minmax(0, 3fr);
+  gap: 24px;
+  align-items: center;
+}
+#positions { width: 100%; font-size: .9rem; border-spacing: 0 4px; }
+#positions th { font-weight: 600; color: var(--muted); }
+#positions :is(td, th) { text-align: center; }
+#positions :is(td, th):first-child { text-align: left; }
+#positions .num-input { width: 70px; padding: 6px; }
+.position-preview img { width: 100%; height: auto; background: black; image-rendering: pixelated; }
+.position-preview .card-desc { margin: 12px 0; }
+.position-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 950px) {
+  .position-grid { grid-template-columns: 1fr; gap: 12px; }
+}

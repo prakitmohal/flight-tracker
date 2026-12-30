@@ -37,7 +37,7 @@ class RegistrationTests(unittest.TestCase):
         remote.assert_not_called()
         fields = board.send_flight.call_args.args[0]
         self.assertEqual(fields["flight"], "C-FHRL")
-        self.assertEqual(fields["airline"], ENTRY["ownOp"])
+        self.assertEqual(fields["airline"], ENTRY["ownOp"].upper())
         self.assertEqual(fields["aircraft"], "CL-600 CHALLENGER")
         self.assertEqual((fields["origin"], fields["destination"]), ("", ""))
         self.assertEqual(airlines.logo_code("CFHRL", "C-FHRL"), "")

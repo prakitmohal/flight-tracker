@@ -475,7 +475,9 @@ fetch('/settings').then(r => r.ok ? r.json() : null).then(d => {
   document.getElementById('refreshBadge').textContent = v.refreshIntervalSeconds + ' s';
   document.getElementById('refreshDefault').textContent = 'Default: ' + settingDefaults.refreshIntervalSeconds + ' seconds';
   document.getElementById('refreshReset').hidden = v.refreshIntervalSeconds === settingDefaults.refreshIntervalSeconds;
-}).catch(() => {});
+}).catch(() => {
+  showNotice('Could not load display settings from the Pi.');
+});
 
 refreshBoardStatus();
 </script>
