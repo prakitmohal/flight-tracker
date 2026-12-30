@@ -7,6 +7,7 @@
 #include <Preferences.h>
 #include "secrets.h"
 #include "audio.h"
+#include "flight_display.h"
 
 // ---- EDIT THESE ----
 
@@ -22,8 +23,6 @@ const char* HOSTNAME = "matrix-driver";
 #define MARQUEE_STALL_LOG_THRESHOLD_MS 150
 #define IMG_W       32
 #define IMG_H       32
-
-enum Mode : uint8_t { MODE_BLANK = 0, MODE_COLOR = 1, MODE_IMAGE = 2, MODE_FLIGHT = 3 };
 
 MatrixPanel_I2S_DMA *display = nullptr;
 GFXcanvas16 canvas(TOTAL_W, PANEL_H);   // off-screen drawing buffer
@@ -42,14 +41,6 @@ bool alertBorderActive = false;
 bool alertBorderYellow = false;
 bool flip180 = false;
 uint8_t marqueeSpeed = 20;   // pixels/second (1-60)
-
-struct MarqueeMask {
-  uint8_t *bitmap;
-  uint16_t width;
-  uint8_t top;
-  uint8_t height;
-  uint16_t offset;
-};
 
 MarqueeMask airlineMarquee = {nullptr, 0, 0, 0, 0};
 MarqueeMask aircraftMarquee = {nullptr, 0, 0, 0, 0};
@@ -186,16 +177,6 @@ void drawScreen() {
 
   present();
 }
-
-static inline uint8_t hexVal(char c) {
-  return (c <= '9') ? (c - '0') : ((c | 0x20) - 'a' + 10);
-}
-
-static size_t marqueeBytes(uint16_t width, uint8_t height) {
-  return ((width + 7) / 8) * height;
-}
-
-#include "flight_display.h"
 
 // ---- Persistent Storage ----
 
