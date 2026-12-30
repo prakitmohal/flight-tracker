@@ -2,8 +2,6 @@
 
 ![Dashboard showing a sample flight and the 128×64 matrix preview](docs/screenshots/dashboard.png)
 
-*Sample flight data. You can add your own airline logos.*
-
 I'm a giant avgeek and I am constantly hearing planes overhead, and wondered "what plane is it and where is it heading?" I already had the ADS-B feeder and figured I could look at that. I hand wrote the code about 5 years ago to pull the JSON from the feeder but got stuck on the API calls, and punted on it until I figured "I bet AI could help with this." And it did!
 
 I originally wanted to do this the old school way, with a split-flap display, and saw how much a Vestaboard was and thought "I need something cheaper to start" and decided to put this on an LED matrix. Still old school, but much more affordable. I was able to mimic a split flap display, which is pretty awesome and will tide me over until I can go buy a Vestaboard.
