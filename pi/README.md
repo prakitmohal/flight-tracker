@@ -61,9 +61,15 @@ The application creates `settings.json` in this directory. Saving the devices do
 | [Dashboard](../docs/screenshots/dashboard.png) · `/dashboard` | Matrix preview, Start and Stop, autostart, chime volume and weekly schedule |
 | [Display](../docs/screenshots/display.png) · `/display` | Brightness, scroll speed, refresh interval, flight selection, alert radius, altitude cutoff and orientation |
 | [Connections](../docs/screenshots/connections.png) · `/connections` | Device addresses, connection tests and optional AeroAPI settings |
-| [Diagnostics](../docs/screenshots/diagnostics.png) · `/diagnostics` | Solid color, image upload, blank screen, console logs and End program |
+| [Diagnostics](../docs/screenshots/diagnostics.png) · `/diagnostics` | Solid color, image upload, blank screen, board layout, console logs and End program |
 
 The links above open screenshots with sample data. The Pi renders the dashboard preview with the latest flight and alert border. The ESP32 renders the physical display independently. The browser shows the settled text during a split-flap transition, and scroll positions can differ.
+
+### Board layout
+
+Flash the layout-aware ESP32 sketch once and restart the updated Pi service. Expand **Board layout** on **Diagnostics**. The default row midpoints are 8, 20, 32, 44 and 56 pixels. Edit X (left edge) and Y (vertical midpoint) in pixels. Names stay centered and long names scroll. The logo occupies the top-left 36 by 36 pixels including its border. Avoid overlapping fields, especially the 12-pixel-high animated and scrolling cells.
+
+The preview updates as you edit, using the current flight or a sample when idle. **Apply to board** saves the layout in settings.json and wakes the tracker. The next flight update carries the positions, including after a board restart. **Reset to defaults** previews the default positions. Apply to save them.
 
 Use **Display → Split-flap mode** to animate the flight number and route. Turn on **Mechanical sound** to reveal its volume and quiet-hours controls. Sound defaults to off, with volume at 25%. **Respect** mutes the clicks during chime quiet hours. **Ignore** allows clicks whenever the display is active. Neither option changes the alert chime or display schedule.
 

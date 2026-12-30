@@ -45,6 +45,33 @@ constexpr int CELLS = 7;
 bool splitFlap = false, animating = false, active = false;
 uint32_t started, lastFrame;
 String logoKey, airline, aircraft;
+uint16_t logoPixels[LOGO*LOGO];
+
+struct Position { int x, top; };
+struct Layout {
+  Position flight{37,2}, distance{92,2}, route{37,14}, speed{92,14};
+  Position altitude{37,26}, heading{106,26}, aircraft{64,38}, airline{64,50};
+};
+Layout layout;
+
+bool readLayout(cJSON *obj, Layout &next) {
+  if (!obj) return true; // Older Pi software
+  auto read = [obj](const char *name, Position &pos) {
+    auto pair = cJSON_GetObjectItemCaseSensitive(obj,name);
+    if (!cJSON_IsArray(pair) || cJSON_GetArraySize(pair)!=2) return false;
+    auto x = cJSON_GetArrayItem(pair,0), y = cJSON_GetArrayItem(pair,1);
+    if (!cJSON_IsNumber(x) || !cJSON_IsNumber(y) ||
+        x->valuedouble != x->valueint || y->valuedouble != y->valueint ||
+        x->valueint<0 || x->valueint>121 || y->valueint<6 || y->valueint>58) return false;
+    pos = {x->valueint,y->valueint-6};
+    return true;
+  };
+  return read("flight",next.flight) && read("route",next.route) &&
+         read("distance",next.distance) && read("speed",next.speed) &&
+         read("altitude",next.altitude) && read("heading",next.heading) &&
+         read("aircraft",next.aircraft) && read("airline",next.airline) &&
+         next.aircraft.x==64 && next.airline.x==64;
+}
 struct Text {
   String code, route;
 };
@@ -212,9 +239,9 @@ void wheel(int x, int y, char a, char b, int elapsed) {
 
 void drawWheels(int elapsed) {
   for (int i=0; i<CELLS; i++) {
-    wheel(37+7*i,1,previous.code[i],target.code[i],elapsed-i*9);
+    wheel(layout.flight.x+7*i,layout.flight.top,previous.code[i],target.code[i],elapsed-i*9);
     if (i != 3)
-      wheel(37+7*i,13,previous.route[i],target.route[i],elapsed-(7+i)*9);
+      wheel(layout.route.x+7*i,layout.route.top,previous.route[i],target.route[i],elapsed-(7+i)*9);
   }
 }
 
@@ -226,7 +253,8 @@ void update() {
   uint32_t elapsed = millis()-started;
   animating = splitFlap && elapsed < SETTLE_MS;
   drawWheels(animating ? elapsed : SETTLE_MS);
-  presentRegion(37,1,49,24);
+  for (auto pos : {layout.flight,layout.route})
+    presentRegion(pos.x,pos.top,min(49,128-pos.x),12);
 }
 
 void drawName(const String &name, int top, MarqueeMask &mask) {
@@ -275,34 +303,48 @@ void render(cJSON *doc) {
     server.send(409,"text/plain","Resend logo");
     return;
   }
-  if (hex || !active || key != logoKey) {
-    canvas.fillRect(0,0,36,36,0);
-    if (hex) {
-      canvas.drawRect(0,0,36,36,display->color565(80,80,80));
-      for (int y=1;y<=LOGO;y++) for (int x=1;x<=LOGO;x++) {
+  Layout nextLayout;
+  if (!readLayout(cJSON_GetObjectItemCaseSensitive(doc,"layout"),nextLayout)) {
+    server.send(400,"text/plain","Invalid layout");
+    return;
+  }
+  layout = nextLayout;
+  // Rebuild the frame so moving a field never leaves its previous pixels behind.
+  canvas.fillScreen(0);
+  logoKey = key;
+  if (key.length()) {
+    canvas.drawRect(0,0,36,36,display->color565(80,80,80));
+    for (int i=0;i<LOGO*LOGO;i++) {
+      if (hex) {
         uint16_t pixel = 0;
         for (int j=0;j<4;j++) pixel = (pixel<<4) | hexVal(*hex++);
-        canvas.drawPixel(x,y,pixel);
+        logoPixels[i] = pixel;
       }
+      canvas.drawPixel(1+i%LOGO,1+i/LOGO,logoPixels[i]);
     }
-    logoKey = key;
   }
 
   bool change = !active || cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(doc,"newFlight"));
-  if (change || airline != field("airline") || aircraft != field("aircraft")) {
+  bool rebuild = change || airline != field("airline") || aircraft != field("aircraft");
+  if (rebuild) {
     clearMarquees();
-    canvas.fillRect(0,37,128,27,0);
     airline = field("airline");
     aircraft = field("aircraft");
-    drawName(aircraft,37,aircraftMarquee);
-    drawName(airline,49,airlineMarquee);
     lastMarqueeFrame = millis();
   }
-  canvas.fillRect(36,0,92,37,0);
-  text(canvas,92,1,field("distance"));
-  text(canvas,92,13,field("speed"));
-  text(canvas,37,25,field("altitude"));
-  text(canvas,106,25,field("heading"));
+  auto nameAt = [](const String &name, int top, MarqueeMask &mask) {
+    if (!mask.bitmap) drawName(name,top,mask);
+    else {
+      mask.top = top;
+      drawMarqueeMask(mask);
+    }
+  };
+  nameAt(aircraft,layout.aircraft.top,aircraftMarquee);
+  nameAt(airline,layout.airline.top,airlineMarquee);
+  text(canvas,layout.distance.x,layout.distance.top,field("distance"));
+  text(canvas,layout.speed.x,layout.speed.top,field("speed"));
+  text(canvas,layout.altitude.x,layout.altitude.top,field("altitude"));
+  text(canvas,layout.heading.x,layout.heading.top,field("heading"));
 
   String origin = field("origin"), dest = field("destination");
   String code = field("flight");
@@ -325,8 +367,8 @@ void render(cJSON *doc) {
       scheduleClicks(previous, target);
     }
   }
-  if (origin.length()) text(canvas,37,13,origin+"→"+dest);
-  text(canvas,37,1,code);
+  if (origin.length()) text(canvas,layout.route.x,layout.route.top,origin+"→"+dest);
+  text(canvas,layout.flight.x,layout.flight.top,code);
   if (animating) drawWheels(millis()-started);
   active = true;
   mode = MODE_FLIGHT;
