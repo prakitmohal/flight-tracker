@@ -2,6 +2,7 @@ import csv
 from pathlib import Path
 
 from identifiers import is_registration, registration_key
+from override_files import OVERRIDES
 
 
 def _load_airlines(filename=None):
@@ -29,27 +30,35 @@ def _load_airlines(filename=None):
 AIRLINES = _load_airlines()
 
 
-def _load_reglist():
-    filename = Path(__file__).with_name("reglist.csv")
+def _load_flight_overrides():
+    filename = OVERRIDES / "flightNumber.csv"
     try:
-        csv_file = filename.open(encoding="utf-8-sig", newline="")
+        with filename.open(encoding="utf-8-sig", newline="") as f:
+            return {
+                row["callsign"].strip().upper(): row["flight"].strip().upper()
+                for row in csv.DictReader(f)
+                if (row.get("callsign") or "").strip() and (row.get("flight") or "").strip()
+            }
     except FileNotFoundError:
         return {}
 
-    with csv_file:
+
+FLIGHT_OVERRIDES = _load_flight_overrides()
+
+
+def _load_registrations(filename, fields):
+    with (OVERRIDES / filename).open(encoding="utf-8-sig", newline="") as f:
         return {
             registration_key(row["reg"]): {
-                "operator": (row.get("operator") or "").strip().upper(),
-                "brand": (row.get("brand") or "").strip().upper(),
-                "override": (row.get("override") or "").strip(),
-                "logo_key": (row.get("logo_key") or "").strip(),
+                field: (row.get(field) or "").strip() for field in fields
             }
-            for row in csv.DictReader(csv_file)
-            if row.get("reg") and row["reg"].strip()
+            for row in csv.DictReader(f)
+            if (row.get("reg") or "").strip()
         }
 
 
-REGLIST = _load_reglist()
+REGIONAL = _load_registrations("regional.csv", ("operator", "brand"))
+REGISTRATIONS = _load_registrations("registration.csv", ("name", "logo"))
 
 PARTNER_AIRLINES = {
     "RPA": {
@@ -71,11 +80,11 @@ def _partner_airline(callsign, registration):
     if not registration:
         return None
 
-    record = REGLIST.get(registration_key(registration))
-    if not record or record["operator"] != prefix:
+    record = REGIONAL.get(registration_key(registration))
+    if not record or record["operator"].upper() != prefix:
         return None
 
-    return PARTNER_AIRLINES.get(prefix, {}).get(record["brand"])
+    return PARTNER_AIRLINES.get(prefix, {}).get(record["brand"].upper())
 
 # Callsign prefix -> (display name, boarding-pass code, logo code).
 CALLSIGN_AIRLINES = {
@@ -95,9 +104,9 @@ CALLSIGN_AIRLINES = {
 def display_airline(callsign, owner=None, registration=None):
     """Return a known airline, using the owner only when the callsign is unknown."""
     prefix = callsign[:3].upper()
-    record = REGLIST.get(registration_key(registration))
-    if record and record["override"]:
-        return record["override"]
+    record = REGISTRATIONS.get(registration_key(registration))
+    if record and record["name"]:
+        return record["name"]
     if is_registration(callsign, registration):
         return (owner or "").strip()
 
@@ -116,9 +125,9 @@ def display_airline(callsign, owner=None, registration=None):
 
 def logo_code(callsign, registration=None):
     prefix = callsign[:3].upper()
-    record = REGLIST.get(registration_key(registration))
-    if record and record["logo_key"]:
-        return record["logo_key"]
+    record = REGISTRATIONS.get(registration_key(registration))
+    if record and record["logo"]:
+        return record["logo"]
     if is_registration(callsign, registration):
         return ""
 
@@ -132,6 +141,9 @@ def logo_code(callsign, registration=None):
 def display_flight(callsign, registration=None):
     if is_registration(callsign, registration):
         return registration.strip()
+    override = FLIGHT_OVERRIDES.get(callsign.strip().upper())
+    if override:
+        return override
     prefix = callsign[:3].upper()
     flight_suffix = callsign[3:]
     if not flight_suffix or not flight_suffix[0].isdigit():

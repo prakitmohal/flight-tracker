@@ -135,8 +135,11 @@ You can skip all of these. Restart the tracker after changing local files to rel
 - **Country and military status.** The smallest VRS address block matching `hex` supplies the country and military designation. These describe the address allocation and may differ from the operator. Unknown addresses use civilian artwork. The Pi centers the icon when no flag matches. US and Canadian flags are included.
 - **Artwork.** Each [aircraft icon](aircraft-icons/) is 34×22 pixels. A one-pixel gap separates it from a centered 20×11 flag. To add another country, save a 20×11 RGB PNG in [flags](flags/) using its uppercase two-letter country code (for example, `GB.png`) and restart the tracker.
 - **Registration flights.** If the callsign matches the registration after ignoring case, spaces and hyphens, or the callsign is missing, the board shows the feeder registration and operator. These flights skip route and AeroAPI lookups. Custom names and logos still take priority.
-- **Regional airlines and individual aircraft.** Copy [reglist.example.csv](reglist.example.csv) to `reglist.csv`. Match the registration in `reg`, the operating callsign prefix in `operator` and the marketed airline in `brand`. For example, `N11002,SKW,UAL,,` maps that example SkyWest registration to United Express. Set `override` for a custom name and `logo_key` for a logo filename without the extension. Leave unused fields empty.
-- **Airport codes.** Copy [routeOverride.example.csv](routeOverride.example.csv) to `routeOverride.csv`. A row like `JFK,NYC` changes the displayed airport code for both local and AeroAPI routes.
+- **Local overrides.** On startup the tracker moves existing override files into [overrides](overrides/) and creates any missing CSVs with just their headers. If both versions exist, the file in `overrides/` takes priority and the old file stays in place. Git ignores personal CSVs. Restart after editing them.
+- **Regional airlines.** In `regional.csv` ([example](overrides/regional.example.csv)), use the registration, operating callsign prefix and brand code. For example, `N11002,SKW,UAL` maps a SkyWest aircraft to United Express. Leave the brand blank until known. The tracker uses the regional mapping only when the operator matches the callsign.
+- **Individual aircraft.** In `registration.csv` ([example](overrides/registration.example.csv)), enter the registration, display name and logo filename without the PNG extension. Each nonempty field takes priority over the regional mapping regardless of callsign. No airline code is required.
+- **Flight numbers.** In `flightNumber.csv` ([example](overrides/flightNumber.example.csv)), a row like `VIR46K,VS46` changes the displayed flight number. Route lookups still use the original callsign.
+- **Airport codes.** In `airportCode.csv` ([example](overrides/airportCode.example.csv)), a row like `JFK,NYC` changes the displayed airport code for both local and AeroAPI routes.
 - **Aircraft descriptions.** [aircraft_names.py](aircraft_names.py) lists the manufacturer names and other text stripped from the display. Editing this changes tracked source code.
 
 ## Optional startup at boot
@@ -178,7 +181,7 @@ Run from the `pi` directory with the regular tracker stopped to avoid competing 
 | Panel goes dark after a minute | The ESP32 blanks the display after 60 seconds without a Pi heartbeat. Check tracking, the schedule and connectivity. |
 | No chime | Check volume, quiet hours, altitude and whether an alert was already active. Try Play chime on Dashboard. |
 | Unexpected aircraft icon, missing flag or route | Check the logo filename and standing data download. Some callsigns have no matching route. |
-| Wrong regional airline | Check the registration and operator in `reglist.csv`. |
+| Wrong regional airline | Check the registration and operator in `overrides/regional.csv`. |
 | Upside-down display | Change orientation on Display. |
 | Brightness doesn't survive a reboot | Upload the current [ESP32 firmware](../esp32/README.md). |
 
