@@ -4,13 +4,13 @@
 
 ## Introduction
 
-I'm a giant avgeek and I am constantly hearing planes overhead, and wondered "what plane is it and where is it heading?" I already had the ADS-B feeder and figured I could look at that. I hand wrote the code about 5 years ago to pull the JSON from the feeder but got stuck on the API calls, and punted on it until I figured "I bet AI could help with this." And it did!
+I'm a giant avgeek and I am constantly hearing planes overhead, and wondered "what plane is it and where is it heading?" I already had the ADS-B feeder hooked up to a Raspberry Pi and figured I could look at pulling the data off of there. I hand wrote the code about 5 years ago to pull the JSON from the feeder but got stuck on the API calls, and punted on it until I figured "I bet AI could help with this." And it did!
 
 I originally wanted to do this the old school way, with a split-flap display, and saw how much a Vestaboard was and thought "I need something cheaper to start" and decided to put this on an LED matrix. Still old school, but much more affordable. I was able to mimic a split flap display, which is pretty awesome and will tide me over until I can go buy a Vestaboard.
 
-I am far from the first person to do this, and past the hand written code it's all been AI coded. The more every AI has built the more I'm convinced www.theflightwall.com is selling their version for a fair price. There was something super cool though about me going back to my embedded developer days of building something and putting it on a board and seeing the changes happen.
+I am far from the first person to do this, and past the hand written code it's all been AI coded. The more every AI has built the more I'm convinced www.theflightwall.com is selling their version for a fair price. That being said, was something super cool though about me going back to my embedded developer days of building something and putting it on a board and seeing the changes happen.
 
-Everything beyond this point is probably AI written with some minor tewaks, but the past few paragraphs are def not :) .
+Everything beyond this point is probably AI written with some minor tweaks, but the past few paragraphs are def not :) .
 
 ## How it works
 
