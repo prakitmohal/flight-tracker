@@ -45,8 +45,8 @@ I use [adsb.im](https://adsb.im/). I like that it also lets me feed Flightradar2
 My display is nowhere near my Pi, so I went with a separate Wi-Fi board. This software expects the ESP32's HTTP interface. A HUB75 bonnet wired directly to a Pi would need a different display driver.
 
 - [Waveshare ESP32-S3-RGB-Matrix](https://www.waveshare.com/esp32-s3-rgb-matrix.htm) with a speaker for the airport chime. I didn't need the speaker but what was I NOT supposed to incorporate it?
-- [128×64 HUB75 RGB LED matrix](https://www.aliexpress.us/item/3256806484698558.html). Double and triple check the driver chips before ordering. This is the one that worked for me.
-- I use a Raspberry Pi 5 compatible power supply (5.1 V / 5 A, often labeled 27 W) and power my panel through the Waveshare board. Check the current requirements of your particular panel, especially at full brightness.
+- [128×64 HUB75 RGB LED matrix](https://www.aliexpress.us/item/3256806484698558.html). Double and triple check the driver chips before ordering to make sure they're compatible. When I bought this the Matrix supported ICND2038S / ICN2012 . This seller was good about confirming what chips were on the board I was going to order.
+- I use a Raspberry Pi 5 compatible power supply (5.1 V / 5 A, often labeled 27 W) and power my panel through the Waveshare board. I had no issues at full brightness, but you'll want to verify.
 
 Pimoroni and Adafruit sell similar components, but everything was out of stock when I ordered.
 
