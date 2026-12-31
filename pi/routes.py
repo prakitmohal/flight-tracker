@@ -1,7 +1,7 @@
 import csv, glob, math, os, subprocess, time
 import geopy.distance
 import aircraft_icons
-from override_files import OVERRIDES
+from override_files import OVERRIDES, read_rows
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "standing-data")
 ROUTE_OVERRIDE_FILE = OVERRIDES / "airportCode.csv"
@@ -45,27 +45,14 @@ def _load_airports():
                     continue
     print(f"Loaded {len(_airports)} airports")
 
-def _load_route_overrides():
-    _route_overrides.clear()
-    try:
-        with open(ROUTE_OVERRIDE_FILE, newline="", encoding="utf-8-sig") as f:
-            reader = csv.DictReader(f)
-            columns = {
-                name.strip().lower(): name
-                for name in (reader.fieldnames or [])
-            }
-            if "code" not in columns or "override" not in columns:
-                raise ValueError(
-                    f"{ROUTE_OVERRIDE_FILE} must have code and override columns"
-                )
-            for row in reader:
-                code = (row.get(columns["code"]) or "").strip().upper()
-                override = (row.get(columns["override"]) or "").strip().upper()
-                if code and override:
-                    _route_overrides[code] = override
-    except FileNotFoundError:
-        return
-    print(f"Loaded {len(_route_overrides)} route overrides")
+def reload_airport_codes():
+    global _route_overrides
+    _route_overrides = {
+        row["code"].upper(): row["override"].upper()
+        for row in read_rows(ROUTE_OVERRIDE_FILE, ("code", "override"))
+        if row["code"] and row["override"]
+    }
+
 
 def apply_overrides(origin, destination):
     """Apply configured display-code overrides to a route."""
@@ -95,7 +82,10 @@ def init():
     aircraft_icons.clear_data_cache()
     _last_pull = time.time()
     _load_airports()
-    _load_route_overrides()
+    try:
+        reload_airport_codes()
+    except (OSError, ValueError, csv.Error) as exc:
+        print("Could not reload airport codes:", exc)
     _routes.clear()
 
 def _nm(a, b):

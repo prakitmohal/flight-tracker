@@ -2,8 +2,10 @@ import runpy
 import time
 import unittest
 
+from concurrent.futures import Future
 from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
+from threading import Event
 from unittest.mock import Mock, patch
 
 import requests
@@ -64,7 +66,7 @@ class AeroApiTests(unittest.TestCase):
         self.assertTrue(get.call_args.args[0].endswith("/account/usage"))
 
     @patch.object(aeroapi.SESSION, "get")
-    def test_alert_before_lookup_and_local_fallback_on_timeout(self, get):
+    def test_local_display_does_not_wait_for_quota_check(self, get):
         track = runpy.run_path(str(Path(__file__).resolve().parents[1] / "flight-tracker.py"))["track"]
         settings = Mock()
         settings.get.return_value = dict(
@@ -78,9 +80,12 @@ class AeroApiTests(unittest.TestCase):
             "now": time.time(), "aircraft": [
                 dict(flight="UAL123", lat=40, lon=-70, alt_baro=3000)]}
 
+        displayed = Event()
+
         def request(url, **kwargs):
             board.set_alert_border.assert_called_once_with(True, True, False)
             self.assertEqual(kwargs["timeout"], 3)
+            self.assertTrue(displayed.wait(2))
             if url.endswith("/account/usage"):
                 response = Mock()
                 response.json.return_value = {"total_cost": 1}
@@ -88,7 +93,7 @@ class AeroApiTests(unittest.TestCase):
             raise requests.Timeout()
 
         get.side_effect = request
-        show = Mock()
+        show = Mock(side_effect=lambda *args, **kwargs: displayed.set())
         with (patch.dict(track.__globals__, is_display_scheduled=lambda *args: True,
                          is_chime_scheduled=lambda *args: True, show_message=show),
               patch("connections.location", return_value=(40, -70)),
@@ -100,3 +105,47 @@ class AeroApiTests(unittest.TestCase):
         self.assertEqual(get.call_count, 2)
         message = show.call_args.args[1]
         self.assertEqual((message.origin, message.destination), ("ORD", "EWR"))
+
+    def test_background_result_updates_only_the_matching_flight(self):
+        track = runpy.run_path(str(Path(__file__).resolve().parents[1] / "flight-tracker.py"))["track"]
+        for change_plane in (False, True):
+            with self.subTest(change_plane=change_plane), ExitStack() as cleanup:
+                settings = Mock()
+                settings.get.return_value = dict(
+                    web_server.DEFAULT_SETTINGS, feederHost="localhost", feederPort="80",
+                    trackingActive=True, aeroapiEnabled=True, aeroApiKey="key", aeroApiQuota="5")
+                state = web_server.TrackerState()
+                board = Mock(base_url="http://matrix-driver.local")
+                feeder = Mock()
+                plane = dict(flight="UAL123", lat=40, lon=-70, alt_baro=3000, r="N123")
+                feeder.get.return_value.json.return_value = {"now": time.time(), "aircraft": [plane]}
+                result = Future()
+                worker = Mock()
+                worker.submit.return_value = result
+                show = Mock()
+                ticks = []
+
+                def refresh(seconds):
+                    ticks.append(seconds)
+                    if len(ticks) == 2:
+                        if change_plane:
+                            plane["flight"] = "UAL456"
+                        result.set_result(("DEN", "LAX"))
+                    elif len(ticks) == 3:
+                        state.request_shutdown()
+
+                state.wait = refresh
+                cleanup.enter_context(patch.dict(
+                    track.__globals__, is_display_scheduled=lambda *args: True,
+                    ThreadPoolExecutor=Mock(return_value=worker), show_message=show))
+                cleanup.enter_context(patch("connections.location", return_value=(40, -70)))
+                cleanup.enter_context(patch("routes.init"))
+                cleanup.enter_context(patch("routes.lookup_route", return_value=("ORD", "EWR")))
+                cleanup.enter_context(patch("board.BoardClient", return_value=board))
+                track(state, settings, feeder, cleanup)
+                worker.submit.assert_called_once()
+                messages = [call.args[1] for call in show.call_args_list]
+                self.assertEqual([(m.flightNum, m.origin, m.destination) for m in messages], [
+                    ("UAL123", "ORD", "EWR"),
+                    ("UAL456", "ORD", "EWR") if change_plane else ("UAL123", "DEN", "LAX"),
+                ])

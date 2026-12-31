@@ -54,3 +54,20 @@ def prepare_overrides(root):
 
 
 OVERRIDES = prepare_overrides(Path(__file__).resolve().parent)
+
+
+def read_rows(path, fields):
+    """Validate a complete CSV before replacing any live data."""
+    try:
+        f = path.open(encoding="utf-8-sig", newline="")
+    except FileNotFoundError:
+        return
+    with f:
+        reader = csv.DictReader(f, strict=True)
+        reader.fieldnames = [key.strip().lower() for key in reader.fieldnames or []]
+        if not all(key in reader.fieldnames for key in fields):
+            raise ValueError(f"expected columns {', '.join(fields)}")
+        for row in reader:
+            if None in row or None in row.values():
+                raise ValueError(f"incomplete or extra fields on line {reader.line_num}")
+            yield {key: row[key].strip() for key in fields}

@@ -1,6 +1,7 @@
 import argparse
 import math
 import signal
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import connections
 import datetime
@@ -15,6 +16,7 @@ import aeroapi
 from identifiers import is_flight_number, is_registration
 import board as board_module
 import renderer
+from display_files import DisplayFiles
 import routes
 import web_server
 
@@ -316,6 +318,17 @@ def main():
 
 
 def track(tracker_state, tracker_settings, feeder_session, board_cleanup):
+    worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="aeroapi")
+    try:
+        _track(tracker_state, tracker_settings, feeder_session, board_cleanup, worker)
+    finally:
+        worker.shutdown(cancel_futures=True)
+
+
+def _track(tracker_state, tracker_settings, feeder_session, board_cleanup, worker):
+    display_files = DisplayFiles()
+    pending_routes = {}
+    lookup_settings = None
     board = None
     feeder_url = None
     my_coords = None
@@ -340,7 +353,6 @@ def track(tracker_state, tracker_settings, feeder_session, board_cleanup):
             "encode": 0.0,
             "board_post": 0.0,
             "alert_post": 0.0,
-            "aeroapi_lookup": 0.0,
             "power_post": 0.0,
             "heartbeat_post": 0.0,
         }
@@ -388,6 +400,12 @@ def track(tracker_state, tracker_settings, feeder_session, board_cleanup):
         aeroapi_quota = current_settings["aeroApiQuota"]
 
         stopped = not current_settings["trackingActive"]
+        settings_key = (feeder_url, next_board, aeroapi_enabled, aeroapi_key, aeroapi_quota, stopped)
+        if settings_key != lookup_settings:
+            for future in pending_routes.values():
+                future.cancel()
+            pending_routes.clear()
+            lookup_settings = settings_key
         if (stopped or not display_scheduled) and (
             display_power_active or (stopped and not stopped_initialized)
         ):
@@ -439,6 +457,10 @@ def track(tracker_state, tracker_settings, feeder_session, board_cleanup):
             routes.init()
             routes_loaded = True
             continue
+
+        if display_files.poll(iteration_started):
+            # Logo pixels can change even when all transmitted text is identical.
+            last_display_signature = None
 
         resumed = tracker_state.consume_resume()
         if resumed:
@@ -567,6 +589,22 @@ def track(tracker_state, tracker_settings, feeder_session, board_cleanup):
             if key in present_flight_keys
         }
 
+        # Only the refresh loop owns the route cache and updates the board.
+        for key, future in list(pending_routes.items()):
+            if key not in present_flight_keys:
+                future.cancel()
+            elif not future.done():
+                continue
+            else:
+                try:
+                    route = future.result()
+                except (requests.RequestException, ValueError) as e:
+                    print("AeroAPI lookup failed:", e)
+                else:
+                    if route is not None:
+                        aeroapi_routes[key] = route
+            del pending_routes[key]
+
         border_active = nearby and display_scheduled
         high_altitude_alert = border_active and high_altitude_alert
 
@@ -601,22 +639,13 @@ def track(tracker_state, tracker_settings, feeder_session, board_cleanup):
             and not high_altitude_alert
             and not aeroapi_alert_active
         ):
-            aeroapi_started = time.monotonic()
-            try:
-                route_key = flight_key(selected_plane)
-                if route_key not in aeroapi_routes:
-                    aeroapi_route = aeroapi.lookup_route_if_allowed(
-                        aeroapi_key,
-                        aeroapi_quota,
-                        selected_plane.flightNum,
-                        selected_plane.registration,
-                        report=tracker_settings.record_usage,
-                    )
-                    if aeroapi_route is not None:
-                        aeroapi_routes[route_key] = aeroapi_route
-            except (requests.RequestException, ValueError) as e:
-                print("AeroAPI lookup failed:", e)
-            timings["aeroapi_lookup"] = time.monotonic() - aeroapi_started
+            route_key = flight_key(selected_plane)
+            if route_key not in aeroapi_routes and route_key not in pending_routes:
+                pending_routes[route_key] = worker.submit(
+                    aeroapi.lookup_route_if_allowed, aeroapi_key, aeroapi_quota,
+                    selected_plane.flightNum, selected_plane.registration,
+                    report=tracker_settings.record_usage,
+                )
         aeroapi_alert_active = (
             has_flight_number and aeroapi_enabled and border_active and not high_altitude_alert
         )
@@ -703,7 +732,6 @@ def track(tracker_state, tracker_settings, feeder_session, board_cleanup):
                 f"preview {timings['render']:.2f}s, "
                 f"encode {timings['encode']:.2f}s, "
                 f"flight POST {timings['board_post']:.2f}s, "
-                f"AeroAPI lookup GETs {timings['aeroapi_lookup']:.2f}s, "
                 f"alert GET {timings['alert_post']:.2f}s, "
                 f"power GET {timings['power_post']:.2f}s, "
                 f"heartbeat GET {timings['heartbeat_post']:.2f}s)"

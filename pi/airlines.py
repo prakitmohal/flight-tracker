@@ -2,7 +2,7 @@ import csv
 from pathlib import Path
 
 from identifiers import is_registration, registration_key
-from override_files import OVERRIDES
+from override_files import OVERRIDES, read_rows
 
 
 def _load_airlines(filename=None):
@@ -30,35 +30,35 @@ def _load_airlines(filename=None):
 AIRLINES = _load_airlines()
 
 
-def _load_flight_overrides():
-    filename = OVERRIDES / "flightNumber.csv"
-    try:
-        with filename.open(encoding="utf-8-sig", newline="") as f:
-            return {
-                row["callsign"].strip().upper(): row["flight"].strip().upper()
-                for row in csv.DictReader(f)
-                if (row.get("callsign") or "").strip() and (row.get("flight") or "").strip()
-            }
-    except FileNotFoundError:
-        return {}
-
-
-FLIGHT_OVERRIDES = _load_flight_overrides()
-
-
-def _load_registrations(filename, fields):
-    with (OVERRIDES / filename).open(encoding="utf-8-sig", newline="") as f:
-        return {
-            registration_key(row["reg"]): {
-                field: (row.get(field) or "").strip() for field in fields
-            }
-            for row in csv.DictReader(f)
-            if (row.get("reg") or "").strip()
+def reload_override(filename):
+    global FLIGHT_OVERRIDES, REGIONAL, REGISTRATIONS
+    path = OVERRIDES / filename
+    if filename == "flightNumber.csv":
+        FLIGHT_OVERRIDES = {
+            row["callsign"].upper(): row["flight"].upper()
+            for row in read_rows(path, ("callsign", "flight"))
+            if row["callsign"] and row["flight"]
+        }
+    elif filename == "regional.csv":
+        REGIONAL = {
+            registration_key(row["reg"]): row
+            for row in read_rows(path, ("reg", "operator", "brand")) if row["reg"]
+        }
+    elif filename == "registration.csv":
+        REGISTRATIONS = {
+            registration_key(row["reg"]): row
+            for row in read_rows(path, ("reg", "name", "logo")) if row["reg"]
         }
 
 
-REGIONAL = _load_registrations("regional.csv", ("operator", "brand"))
-REGISTRATIONS = _load_registrations("registration.csv", ("name", "logo"))
+OVERRIDE_NAMES = ("flightNumber.csv", "regional.csv", "registration.csv")
+FLIGHT_OVERRIDES, REGIONAL, REGISTRATIONS = {}, {}, {}
+for filename in OVERRIDE_NAMES:
+    try:
+        reload_override(filename)
+    except (OSError, ValueError, csv.Error) as exc:
+        print(f"Could not load {filename}:", exc)
+
 
 PARTNER_AIRLINES = {
     "RPA": {
