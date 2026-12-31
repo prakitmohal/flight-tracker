@@ -15,9 +15,9 @@ import aircraft_names
 # X is the left edge, except for aircraft and airline where it is the center.
 # Long names scroll across the full width. The logo occupies the top-left 36 x 36.
 BOARD_LAYOUT = {
-    "flight":   [37,  7],    "distance": [92,   7],
-    "route":    [37, 19],    "speed":    [92,  19],
-    "altitude": [37, 31],    "heading":  [106, 31],
+    "flight":   [38,  7],    "distance": [92,   7],
+    "route":    [38, 19],    "speed":    [92,  19],
+    "altitude": [38, 31],    "heading":  [106, 31],
 
     "airline":  [64, 44],
     "aircraft": [64, 56],
