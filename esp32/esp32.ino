@@ -46,6 +46,8 @@ MarqueeMask airlineMarquee = {nullptr, 0, 0, 0, 0};
 MarqueeMask aircraftMarquee = {nullptr, 0, 0, 0, 0};
 bool marqueeActive = false;
 unsigned long lastMarqueeFrame = 0;
+bool doubleBuffer = false;
+bool pendingSwap = false;
 
 // ---- Display ----
 
@@ -71,7 +73,7 @@ void drawAlertBorder() {
 }
 
 // Copy a canvas region to the panel, rotated 180 if needed
-void presentRegion(int x0, int y0, int w, int h) {
+void copyRegion(int x0, int y0, int w, int h) {
   uint16_t *buf = canvas.getBuffer();
   for (int y = y0; y < y0 + h; y++) {
     for (int x = x0; x < x0 + w; x++) {
@@ -85,6 +87,26 @@ void presentRegion(int x0, int y0, int w, int h) {
     }
   }
   drawAlertBorder();
+}
+
+// Combine partial updates from the same loop into one DMA swap. Replay
+// the changed area onto the old front buffer so both retain static content.
+int dirtyLeft, dirtyTop, dirtyRight, dirtyBottom;
+void presentRegion(int x, int y, int w, int h) {
+  copyRegion(x, y, w, h);
+  if (!doubleBuffer) return;
+  dirtyLeft = pendingSwap ? min(dirtyLeft, x) : x;
+  dirtyTop = pendingSwap ? min(dirtyTop, y) : y;
+  dirtyRight = pendingSwap ? max(dirtyRight, x+w) : x+w;
+  dirtyBottom = pendingSwap ? max(dirtyBottom, y+h) : y+h;
+  pendingSwap = true;
+}
+
+void finishFrame() {
+  if (!pendingSwap) return;
+  display->flipDMABuffer();
+  copyRegion(dirtyLeft, dirtyTop, dirtyRight-dirtyLeft, dirtyBottom-dirtyTop);
+  pendingSwap = false;
 }
 
 void present() {
@@ -293,7 +315,8 @@ void handleAlertBorder() {
     alertBorderActive = active;
     alertBorderYellow = yellow;
     if (active) {
-      drawAlertBorder();
+      if (doubleBuffer) present();
+      else drawAlertBorder();
       if (!wasActive && server.arg("chime") == "1") requestChime();
     } else {
       present();
@@ -382,6 +405,10 @@ void handleConfig() {
   s += ",\"flapTest\":true";
   s += ",\"scrollSpeed\":";
   s += String(marqueeSpeed);
+  s += ",\"doubleBuffer\":";
+  s += doubleBuffer ? "true" : "false";
+  s += ",\"panelHz\":";
+  s += String(display->calculated_refresh_rate);
   s += ",\"brightness\":";
   s += String(level);
   s += "}";
@@ -429,10 +456,16 @@ void setup() {
   cfg.clkphase = false;
   cfg.i2sspeed = HUB75_I2S_CFG::HZ_16M;
 
-  display = new MatrixPanel_I2S_DMA(cfg);
-  display->begin();
   loadState();
+  // If startup failed, use a single buffer for one recovery boot.
+  prefs.begin("matrix", false);
+  doubleBuffer = !prefs.getBool("dmaStarting", false) && prefs.putBool("dmaStarting", true);
+  prefs.end();
+  cfg.double_buff = doubleBuffer;
+  display = new MatrixPanel_I2S_DMA(cfg);
+  if (!display->begin() && doubleBuffer) ESP.restart();
   drawScreen();
+  finishFrame();
   applyPower();
 
   WiFi.mode(WIFI_STA);
@@ -441,6 +474,7 @@ void setup() {
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   unsigned long t = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - t < 15000) delay(250);
+  if (doubleBuffer && WiFi.status() != WL_CONNECTED) ESP.restart();
   Serial.print("IP: "); Serial.println(WiFi.localIP());
   Serial.printf("WiFi RSSI: %d dBm\n", WiFi.RSSI());
 
@@ -477,6 +511,9 @@ void setup() {
   chimeVolume = prefs.getUChar("vol", 25);
   prefs.end();
   audioBegin();
+  prefs.begin("matrix", false);
+  prefs.remove("dmaStarting");
+  prefs.end();
   lastPythonHeartbeat = millis();
 }
 
@@ -485,6 +522,7 @@ void loop() {
   ArduinoOTA.handle();
   FlightDisplay::update();
   updateMarquees();
+  finishFrame();
   if (!pythonHeartbeatTimedOut &&
       millis() - lastPythonHeartbeat >= PYTHON_HEARTBEAT_TIMEOUT_MS) {
     isOn = false;

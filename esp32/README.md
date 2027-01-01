@@ -22,6 +22,26 @@ The Pi posts JSON to `/flight`. The first request includes the logo as RGB565 he
 
 ## Wi-Fi and uploads
 
+### Windows shortcut after the first USB flash
+
+Double-click **Upload Firmware.cmd** with the matrix on the same network.
+Confirm the board address and enter the current OTA password when prompted.
+If automatic discovery fails, enter the matrix IP. The shortcut uses the saved
+application binary and offers to compile if it's missing or older than the sketch
+or headers. Force a rebuild after changing Arduino libraries or board settings.
+
+For a build without uploading, run `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File esp32\firmware.ps1 -Build`
+from the repository root. Use `-Check` instead to check the saved build without
+contacting the board. The helper targets the per-user Arduino IDE installation
+and ESP32 core 4.0.0. Keep `%LOCALAPPDATA%\FlightTracker\firmware` private.
+The firmware contains Wi-Fi and OTA credentials.
+
+### Arduino IDE setup
+
+The display uses DMA double buffering automatically with standard whole-pixel
+scrolling. If startup fails, the board uses one buffer for a recovery boot
+and retries double buffering on the next restart.
+
 1. Copy `secrets.example.h` to `secrets.h` in this folder. Git ignores the local copy.
 2. Set `WIFI_SSID` and `WIFI_PASS` for your 2.4 GHz Wi-Fi network. Set `OTA_PASS` to a password of your own for over-the-air firmware uploads.
 3. For the first upload, connect the board with a USB data cable, select its USB port in the Arduino IDE and click Upload.
