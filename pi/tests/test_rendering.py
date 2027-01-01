@@ -9,6 +9,13 @@ tracker = runpy.run_path(str(Path(__file__).resolve().parents[1] / "flight-track
 
 
 class RenderingTests(unittest.TestCase):
+    def test_distance_precision_at_ten_miles(self):
+        distances = (10.1, 10, 9.99, 9.95, 9.94, 9.9, 9.0)
+        self.assertEqual(
+            [renderer.fmt_distance(d) for d in distances],
+            ["10nm", "10nm", "10nm", "10nm", "9.9nm", "9.9nm", "9.0nm"],
+        )
+
     def test_right_column_anchors(self):
         flight = tracker["Message"]("ZZZ1", 3000, "Test", "B738", "ORD", "EWR",
                                     90, None, 12, 9)

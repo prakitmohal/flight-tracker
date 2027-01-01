@@ -117,7 +117,8 @@ def fmt_alt(alt, baro_rate=None):
 
 
 def fmt_distance(distance):
-    if distance >= 10:
+    # Switch precision when the tenths display would round up to 10.0.
+    if distance >= 9.95:
         return f"{distance:.0f}nm"
     return f"{distance:.1f}nm"
 
