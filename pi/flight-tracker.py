@@ -30,8 +30,8 @@ MESSAGE_TIMEOUT_SECONDS = 59  # tar1090 seenTimeout plus one feeder refresh
 Plane = namedtuple("Plane", [
     "flightNum", "distance", "altitude", "aircraft", "airline",
     "lat", "lon", "track", "registration", "speed", "baro_rate",
-    "type_code", "hex_code", "seen_pos",
-], defaults=("", "", None))
+    "type_code", "hex_code", "seen_pos", "has_callsign",
+], defaults=("", "", None, False))
 Message = namedtuple("Message", [
     "flightNum", "altitude", "airline", "aircraft", "origin",
     "destination", "track", "registration", "distance", "speed",
@@ -240,6 +240,7 @@ def parse_planes(data, my_coords, callsign=None, *, rejected=None):
                for k in ("flight", "r", "desc", "t", "ownOp")):
             continue
         flight_num = (entry.get("flight") or "").strip()
+        has_callsign = bool(flight_num)
         registration = (entry.get("r") or "").strip()
         if is_registration(flight_num, registration):
             flight_num = registration
@@ -275,7 +276,7 @@ def parse_planes(data, my_coords, callsign=None, *, rejected=None):
             lat, lon, entry.get("track"), registration, entry.get("gs"),
             entry.get("baro_rate"), entry.get("t") or "",
             entry.get("hex") if isinstance(entry.get("hex"), str) else "",
-            entry.get("seen_pos"),
+            entry.get("seen_pos"), has_callsign,
         ))
     return flight_data
 
@@ -613,6 +614,11 @@ def _track(tracker_state, tracker_settings, feeder_session, board_cleanup, worke
                     and displayed_plane.distance <= closest.distance
                     else closest
                 )
+
+        # Hold the board until the selected aircraft broadcasts its own ID.
+        if selected_plane is not None and not selected_plane.has_callsign:
+            tracker_state.wait(max(0, refresh_interval_seconds - (time.monotonic() - iteration_started)))
+            continue
 
         if closest is not None or displayed_flight_key is not None:
             reason = "paused" if paused else switch_reason(
