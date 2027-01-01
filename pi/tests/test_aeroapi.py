@@ -96,7 +96,7 @@ class AeroApiTests(unittest.TestCase):
         show = Mock(side_effect=lambda *args, **kwargs: displayed.set())
         with (patch.dict(track.__globals__, is_display_scheduled=lambda *args: True,
                          is_chime_scheduled=lambda *args: True, show_message=show),
-              patch("connections.location", return_value=(40, -70)),
+              patch("connections.receiver_site", return_value=((40, -70), None)),
               patch("renderer.init_font"), patch("renderer.display_signature"),
               patch("routes.init"), patch("routes.lookup_route", return_value=("ORD", "EWR")),
               patch("board.BoardClient", return_value=board), ExitStack() as cleanup):
@@ -138,7 +138,7 @@ class AeroApiTests(unittest.TestCase):
                 cleanup.enter_context(patch.dict(
                     track.__globals__, is_display_scheduled=lambda *args: True,
                     ThreadPoolExecutor=Mock(return_value=worker), show_message=show))
-                cleanup.enter_context(patch("connections.location", return_value=(40, -70)))
+                cleanup.enter_context(patch("connections.receiver_site", return_value=((40, -70), None)))
                 cleanup.enter_context(patch("routes.init"))
                 cleanup.enter_context(patch("routes.lookup_route", return_value=("ORD", "EWR")))
                 cleanup.enter_context(patch("board.BoardClient", return_value=board))

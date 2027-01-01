@@ -9,6 +9,13 @@ tracker = runpy.run_path(str(Path(__file__).resolve().parents[1] / "flight-track
 
 
 class RenderingTests(unittest.TestCase):
+    def test_elevation_log(self):
+        label = tracker["elevation_label"]
+        self.assertEqual(label(10000, 1, 1196), "45.00 deg")
+        self.assertEqual(label(1000, 0, 0), "90.00 deg")
+        self.assertEqual(label("ground", 1, 0), "n/a")
+        self.assertEqual(label(1000, 1, None), "n/a")
+
     def test_preview_tracks_long_and_short_names(self):
         short = tracker["Message"]("ZZZ1", 3000, "Test", "B738", "ORD", "EWR",
                                    90, None, 1.2, 250)

@@ -28,7 +28,7 @@ class RegistrationTests(unittest.TestCase):
         feed = Mock()
         feed.get.return_value.json.return_value = {"now": time.time(), "aircraft": [ENTRY]}
         with (patch.dict(track.__globals__, is_display_scheduled=lambda *args: True),
-              patch("connections.location", return_value=(40, -70)),
+              patch("connections.receiver_site", return_value=((40, -70), None)),
               patch("routes.init"), patch("routes.lookup_route") as local,
               patch("aeroapi.lookup_route_if_allowed") as remote,
               patch("board.BoardClient", return_value=board), ExitStack() as cleanup):

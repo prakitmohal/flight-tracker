@@ -12,6 +12,8 @@ The goal is to get from a fresh clone to planes on the board without editing a s
 | `http://192.168.1.10:8080/data/receiver.json` | Receiver coordinates in `lat` and `lon` |
 | `http://192.168.1.10:8080/data/aircraft.json` | A recent Unix timestamp in `now` and an `aircraft` list |
 
+When loading receiver coordinates, the tracker also tries ADSB.im's optional `/api/base_info` on port 80 for antenna altitude in meters. The closest-aircraft log estimates elevation above the local horizontal from barometric altitude and horizontal distance. It shows `elevation=n/a` when unavailable. This estimate has no effect on flight selection or alerts.
+
 The list can be empty. If your feeder hides the receiver coordinates, enable them on the local feed. There's no need to enter your home coordinates in the tracker.
 
 ## 2. Install and run

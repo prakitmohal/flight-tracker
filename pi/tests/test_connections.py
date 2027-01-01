@@ -7,10 +7,21 @@ from unittest.mock import Mock, patch
 
 import requests
 
+import connections
 import web_server
 
 
 class ConnectionTests(unittest.TestCase):
+    @patch("connections.location", return_value=(40, -70))
+    @patch("connections.requests.get")
+    def test_optional_site_altitude(self, get, location):
+        values = {"feederHost": "receiver.local", "feederPort": "8080"}
+        get.return_value.json.side_effect = [{"alt": "125"}, {}, {"alt": "nan"}, requests.Timeout()]
+        self.assertEqual(connections.receiver_site(values), ((40, -70), 125))
+        self.assertEqual(get.call_args.args[0], "http://receiver.local/api/base_info")
+        for _ in range(3):
+            self.assertEqual(connections.receiver_site(values), ((40, -70), None))
+
     def setUp(self):
         usage = patch("aeroapi.get_usage", return_value=1.25)
         self.usage = usage.start()
@@ -180,7 +191,7 @@ class ConnectionTests(unittest.TestCase):
               patch.object(web_server, "TrackerState", return_value=state),
               patch.object(web_server, "start_in_background") as start,
               patch.dict(main.__globals__, is_display_scheduled=lambda *args: True),
-              patch.object(connections, "location", side_effect=[OSError(), (40, -70)]) as location,
+              patch.object(connections, "receiver_site", side_effect=[OSError(), ((40, -70), None)]) as location,
               patch("renderer.init_font"), patch("routes.init"),
               patch("board.BoardClient") as client,
               patch("requests.Session") as session):
@@ -240,7 +251,7 @@ class ConnectionTests(unittest.TestCase):
                 state.wait = wait
                 with (patch.dict(track.__globals__, is_display_scheduled=scheduled,
                                  is_chime_scheduled=lambda *args: True, show_message=Mock()),
-                      patch("connections.location", return_value=(40, -70)),
+                      patch("connections.receiver_site", return_value=((40, -70), None)),
                       patch("renderer.init_font"), patch("renderer.display_signature"),
                       patch("routes.init"), patch("routes.lookup_route", return_value=("", "")),
                       patch("board.BoardClient", return_value=board)):
@@ -281,7 +292,7 @@ class ConnectionTests(unittest.TestCase):
 
         state.wait = wait
         with (patch.dict(track.__globals__, is_display_scheduled=lambda *args: True),
-              patch("connections.location", return_value=(40, -70)),
+              patch("connections.receiver_site", return_value=((40, -70), None)),
               patch("renderer.init_font"), patch("routes.init"),
               patch("time.monotonic", side_effect=lambda: clock[0]),
               patch("board.BoardClient", return_value=board), ExitStack() as cleanup):

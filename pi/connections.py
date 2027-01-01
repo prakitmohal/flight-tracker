@@ -107,6 +107,22 @@ def location(values):
     return lat, lon
 
 
+def receiver_site(values):
+    """Pair the required receiver coordinates with optional ADSB.im altitude (m)."""
+    coords = location(values)
+    try:
+        response = requests.get(f"http://{values['feederHost']}/api/base_info",
+                                timeout=2, allow_redirects=False)
+        response.raise_for_status()
+        raw = response.json()["alt"]
+        if isinstance(raw, bool):
+            return coords, None
+        altitude = float(raw)
+        return coords, altitude if math.isfinite(altitude) else None
+    except (requests.RequestException, KeyError, TypeError, ValueError, OverflowError):
+        return coords, None
+
+
 def probe(device, values):
     if device == "feeder" and values["feederHost"] and values["feederPort"]:
         location(values)

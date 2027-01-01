@@ -196,6 +196,17 @@ def valid_number(value):
         return False
 
 
+def elevation_label(altitude_ft, distance_nm, antenna_m):
+    """Approximate angle above the local horizontal for diagnostics only."""
+    if antenna_m is None or not valid_number(altitude_ft):
+        return "n/a"
+    height_m = altitude_ft * 0.3048 - antenna_m
+    if not distance_nm and not height_m:
+        return "n/a"
+    angle = math.degrees(math.atan2(height_m, distance_nm * 1852))
+    return f"{angle:.2f} deg"
+
+
 def parse_planes(data, my_coords, callsign=None):
     flight_data = []
     for entry in data.get("aircraft", []):
@@ -446,7 +457,7 @@ def _track(tracker_state, tracker_settings, feeder_session, board_cleanup, worke
 
         if my_coords is None:
             try:
-                my_coords = connections.location(current_settings)
+                my_coords, antenna_m = connections.receiver_site(current_settings)
             except (OSError, KeyError, TypeError, ValueError, OverflowError):
                 tracker_state.set_feeder_error("Cannot read the receiver location.")
                 print("Could not read receiver location. Retrying in 5 seconds.")
@@ -558,7 +569,8 @@ def _track(tracker_state, tracker_settings, feeder_session, board_cleanup, worke
 
         if closest is not None:
             print(datetime.datetime.fromtimestamp(timestamp).strftime("%Y-%m-%d %I:%M:%S %p\n"))
-            print(closest)
+            print(closest, "elevation=" + elevation_label(
+                closest.altitude, closest.distance, antenna_m))
 
             if show_all_flights:
                 selected_plane = closest
