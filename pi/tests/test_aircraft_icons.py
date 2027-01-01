@@ -1,4 +1,6 @@
 import tempfile
+import zipfile
+from io import BytesIO
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -15,6 +17,21 @@ class IconTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
+        flags = patch.object(icons, "FLAGS", root / "flags")
+        flags.start()
+        self.addCleanup(flags.stop)
+        self.addCleanup(icons._compose.cache_clear)
+        archive = BytesIO()
+        with zipfile.ZipFile(archive, "w") as bundle:
+            for name, color in [("us.png", "blue"), ("ca.png", "red"), ("gb-eng.png", "white")]:
+                with bundle.open(name, "w") as out:
+                    Image.new("RGB", (160, 80), color).save(out, "PNG")
+        with patch.object(icons.requests, "get") as get:
+            get.return_value.content = archive.getvalue()
+            icons.refresh_flags()
+            icons.refresh_flags()
+            get.assert_called_once()
+        self.assertEqual(sorted(p.name for p in icons.FLAGS.glob("*.png")), ["CA.png", "US.png"])
         data = patch.object(icons, "DATA", root)
         data.start()
         self.addCleanup(data.stop)
@@ -44,7 +61,8 @@ class IconTests(unittest.TestCase):
                     expected = Image.new("RGB", (34, 34))
                     with Image.open(icons.ROOT / "aircraft-icons" / f"{role}-{kind}.png") as icon:
                         expected.paste(icon, (0, 0))
-                    with Image.open(icons.ROOT / "flags" / f"{country}.png") as flag:
+                    with Image.open(icons.FLAGS / f"{country}.png") as flag:
+                        self.assertEqual(flag.size, (20, 11))
                         expected.paste(flag, (7, 23))
                     self.assertEqual(result.tobytes(), expected.tobytes())
 

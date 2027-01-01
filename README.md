@@ -14,7 +14,7 @@ Everything beyond this point is probably AI written with some minor tweaks, but 
 
 ## How it works
 
-My Raspberry Pi reads positions from my local ADS-B feeder, finds the closest aircraft and sends the flight details and airline logo over Wi-Fi. The ESP32-S3 draws the text and logo, scrolls long names and handles the alert border and chime. The Pi serves the web interface and draws its preview. When no airline or custom logo matches, the Pi combines one of six [aircraft icons](pi/aircraft-icons/) with a [flag](pi/flags/) for the US or Canada.
+My Raspberry Pi reads positions from my local ADS-B feeder, finds the closest aircraft and sends the flight details and airline logo over Wi-Fi. The ESP32-S3 draws the text and logo, scrolls long names and handles the alert border and chime. The Pi serves the web interface and draws its preview. When no airline or custom logo matches, the Pi combines one of six [aircraft icons](pi/aircraft-icons/) with a [Flagpedia](https://flagpedia.net/download/icons) flag for the aircraft address allocation.
 
 Turn on **Display → Split-flap mode** to flip the flight number and airport codes when a new aircraft appears. Optional mechanical clicks have their own volume and can follow or ignore chime quiet hours. The animation and sound both default to off.
 

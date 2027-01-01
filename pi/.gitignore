@@ -5,6 +5,7 @@ flightOverride.csv
 !/overrides/*.example.csv
 settings.json
 standing-data/
+/flags/
 /airline-logos/*
 !/airline-logos/.gitkeep
 __pycache__/

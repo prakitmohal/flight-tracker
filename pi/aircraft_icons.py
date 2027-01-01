@@ -1,13 +1,53 @@
 """Build fallback matrix logos from local VRS standing data."""
 import csv
 import re
+import time
+import zipfile
 from functools import lru_cache
+from io import BytesIO
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
+import requests
 from PIL import Image
 
 ROOT = Path(__file__).parent
 DATA = ROOT / "standing-data"
+FLAGS = ROOT / "flags"
+
+
+def refresh_flags():
+    manifest = FLAGS / ".downloaded"
+    try:
+        if manifest.exists() and time.time() - manifest.stat().st_mtime < 86400:
+            names = manifest.read_text(encoding="ascii").splitlines()
+            if names and all((FLAGS / name).is_file() for name in names):
+                return
+
+        response = requests.get("https://flagcdn.com/w160.zip", timeout=15)
+        response.raise_for_status()
+        FLAGS.mkdir(exist_ok=True)
+        # Decode the entire download before replacing any cached artwork.
+        with TemporaryDirectory(dir=FLAGS) as temp, zipfile.ZipFile(BytesIO(response.content)) as archive:
+            names = []
+            for entry in archive.namelist():
+                if not re.fullmatch(r"[a-z]{2}\.png", entry):
+                    continue
+                name = entry[:2].upper() + ".png"
+                with Image.open(BytesIO(archive.read(entry))) as source:
+                    flag = source.convert("RGBA").resize((20, 11), Image.Resampling.BICUBIC)
+                    rgb = Image.new("RGB", flag.size)
+                    rgb.paste(flag, mask=flag.getchannel("A"))
+                    rgb.save(Path(temp) / name)
+                names.append(name)
+            if not names:
+                raise ValueError("No country flags in archive")
+            for name in names:
+                (Path(temp) / name).replace(FLAGS / name)
+            manifest.write_text("\n".join(names), encoding="ascii")
+            _compose.cache_clear()
+    except (OSError, ValueError, zipfile.BadZipFile) as exc:
+        print("Flag download failed (using cached artwork):", exc)
 
 
 def _rows(path):
@@ -77,7 +117,7 @@ def _compose(role, kind, country):
     top = 6
     if re.fullmatch("[A-Z]{2}", country):
         try:
-            with Image.open(ROOT / "flags" / f"{country}.png") as flag:
+            with Image.open(FLAGS / f"{country}.png") as flag:
                 if flag.size == (20, 11):
                     logo.paste(flag.convert("RGB"), (7, 23))
                     top = 0

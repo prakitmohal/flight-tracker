@@ -79,6 +79,7 @@ def _load_airline(code):
 def init():
     global _last_pull
     _pull()
+    aircraft_icons.refresh_flags()
     aircraft_icons.clear_data_cache()
     _last_pull = time.time()
     _load_airports()
