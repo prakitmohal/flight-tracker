@@ -100,9 +100,10 @@ def vertical_rate_arrow(baro_rate):
         or not math.isfinite(baro_rate)
     ):
         return ""
-    if baro_rate > 0:
+    # Match tar1090's map labels and aircraft list (feet per minute).
+    if baro_rate > 245:
         return UP_ARROW
-    if baro_rate < 0:
+    if baro_rate < -245:
         return DOWN_ARROW
     return ""
 

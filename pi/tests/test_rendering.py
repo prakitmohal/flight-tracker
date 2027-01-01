@@ -9,6 +9,12 @@ tracker = runpy.run_path(str(Path(__file__).resolve().parents[1] / "flight-track
 
 
 class RenderingTests(unittest.TestCase):
+    def test_altitude_arrows_match_map_cutoffs(self):
+        for rate in (-245, -64, 0, 64, 245, None):
+            self.assertEqual(renderer.fmt_alt(40000, rate), "40000ft")
+        self.assertEqual(renderer.fmt_alt(40000, 246), "40000ft" + renderer.UP_ARROW)
+        self.assertEqual(renderer.fmt_alt(40000, -246), "40000ft" + renderer.DOWN_ARROW)
+
     def test_elevation_log(self):
         label = tracker["elevation_label"]
         self.assertEqual(label(10000, 1, 1196), "45.00 deg")
