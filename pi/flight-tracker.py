@@ -30,8 +30,8 @@ MAX_POSITION_AGE_SECONDS = 15
 Plane = namedtuple("Plane", [
     "flightNum", "distance", "altitude", "aircraft", "airline",
     "lat", "lon", "track", "registration", "speed", "baro_rate",
-    "type_code", "hex_code",
-], defaults=("", ""))
+    "type_code", "hex_code", "seen_pos",
+], defaults=("", "", None))
 Message = namedtuple("Message", [
     "flightNum", "altitude", "airline", "aircraft", "origin",
     "destination", "track", "registration", "distance", "speed",
@@ -207,7 +207,31 @@ def elevation_label(altitude_ft, distance_nm, antenna_m):
     return f"{angle:.2f} deg"
 
 
-def parse_planes(data, my_coords, callsign=None):
+def switch_reason(previous_key, displayed, selected, rejected):
+    if previous_key is None:
+        return "initial" if selected else "outside_radius"
+    if displayed is None:
+        return rejected.get(previous_key, "missing_from_feed")
+    if selected is None:
+        return "outside_radius"
+    if flight_key(selected) == previous_key:
+        return "unchanged"
+    return "closer_aircraft" if selected.distance < displayed.distance else "distance_tie"
+
+
+def log_selection(timestamp, coords, antenna_m, plane, reason):
+    stamp = datetime.datetime.fromtimestamp(timestamp).strftime("%Y-%m-%d %I:%M:%S %p")
+    if plane is None:
+        print(f"{stamp} No eligible aircraft switch_reason={reason}", flush=True)
+        return
+    bearing = routes.bearing(coords, (plane.lat, plane.lon))
+    direction = f"{bearing:.1f} deg" if plane.distance else "n/a"
+    angle = elevation_label(plane.altitude, plane.distance, antenna_m)
+    print(stamp)
+    print(plane, f"elevation={angle} bearing={direction} switch_reason={reason}", flush=True)
+
+
+def parse_planes(data, my_coords, callsign=None, *, rejected=None):
     flight_data = []
     for entry in data.get("aircraft", []):
         if not isinstance(entry, dict):
@@ -225,6 +249,10 @@ def parse_planes(data, my_coords, callsign=None):
             continue
 
         age = entry.get("seen_pos", 0)
+        if rejected is not None:
+            key = (flight_num.upper(), registration.upper())
+            rejected[key] = ("stale_position" if valid_number(age) and age > MAX_POSITION_AGE_SECONDS
+                             else "invalid_data")
         if not valid_number(age) or not 0 <= age <= MAX_POSITION_AGE_SECONDS:
             continue
         lat, lon = entry.get("lat"), entry.get("lon")
@@ -238,6 +266,8 @@ def parse_planes(data, my_coords, callsign=None):
                for k in ("track", "gs", "baro_rate")):
             continue
 
+        if rejected is not None:
+            rejected.pop(key, None)
         distance = geopy.distance.distance(my_coords, (lat, lon)).nm
         flight_data.append(Plane(
             flight_num, distance, altitude,
@@ -245,6 +275,7 @@ def parse_planes(data, my_coords, callsign=None):
             lat, lon, entry.get("track"), registration, entry.get("gs"),
             entry.get("baro_rate"), entry.get("t") or "",
             entry.get("hex") if isinstance(entry.get("hex"), str) else "",
+            entry.get("seen_pos"),
         ))
     return flight_data
 
@@ -539,7 +570,8 @@ def _track(tracker_state, tracker_settings, feeder_session, board_cleanup, worke
                 raise ValueError("Aircraft timestamp is stale or clocks disagree")
             fetch_seconds = time.monotonic() - fetch_started
             scan_started = time.monotonic()
-            flight_data = parse_planes(data, my_coords)
+            rejected = {}
+            flight_data = parse_planes(data, my_coords, rejected=rejected)
         except (requests.RequestException, ValueError, TypeError, KeyError, OverflowError) as e:
             tracker_state.set_feeder_error("No fresh aircraft data received.")
             if failed_since is None:
@@ -568,10 +600,6 @@ def _track(tracker_state, tracker_settings, feeder_session, board_cleanup, worke
         ) if displayed_flight_key is not None else None
 
         if closest is not None:
-            print(datetime.datetime.fromtimestamp(timestamp).strftime("%Y-%m-%d %I:%M:%S %p\n"))
-            print(closest, "elevation=" + elevation_label(
-                closest.altitude, closest.distance, antenna_m))
-
             if show_all_flights:
                 selected_plane = closest
             elif nearby:
@@ -585,6 +613,11 @@ def _track(tracker_state, tracker_settings, feeder_session, board_cleanup, worke
                     and displayed_plane.distance <= closest.distance
                     else closest
                 )
+
+        if closest is not None or displayed_flight_key is not None:
+            reason = "paused" if paused else switch_reason(
+                displayed_flight_key, displayed_plane, selected_plane, rejected)
+            log_selection(timestamp, my_coords, antenna_m, selected_plane or closest, reason)
 
         new_flight = (
             selected_plane is not None

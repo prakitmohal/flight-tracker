@@ -14,6 +14,8 @@ The goal is to get from a fresh clone to planes on the board without editing a s
 
 When loading receiver coordinates, the tracker also tries ADSB.im's optional `/api/base_info` on port 80 for antenna altitude in meters. The closest-aircraft log estimates elevation above the local horizontal from barometric altitude and horizontal distance. It shows `elevation=n/a` when unavailable. This estimate has no effect on flight selection or alerts.
 
+The log includes `seen_pos` (seconds since the last position, or `None` if unavailable) and `bearing` (degrees clockwise from true north at the receiver). Read `switch_reason` alongside the previous line. `stale_position` means the previous flight exceeded the 15-second position limit, `missing_from_feed` means its identifier was no longer found, and `closer_aircraft` means another aircraft was closer while the previous one was still eligible. These are selection diagnostics, not proof of signal loss.
+
 The list can be empty. If your feeder hides the receiver coordinates, enable them on the local feed. There's no need to enter your home coordinates in the tracker.
 
 ## 2. Install and run

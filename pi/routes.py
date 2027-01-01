@@ -91,7 +91,7 @@ def init():
 def _nm(a, b):
     return geopy.distance.great_circle(a, b).nm
 
-def _bearing(a, b):
+def bearing(a, b):
     lat1, lon1 = map(math.radians, a)
     lat2, lon2 = map(math.radians, b)
     delta_lon = lon2 - lon1
@@ -129,7 +129,7 @@ def lookup_route(callsign, lat, lon, track=None):
             op, dp = _airports[o][1:], _airports[d][1:]
             leg = _nm(op, dp)
             detour = _nm(plane, op) + _nm(plane, dp) - leg   # ~0 when on the path
-            heading_error = _heading_error(track, _bearing(plane, dp))
+            heading_error = _heading_error(track, bearing(plane, dp))
             # Reciprocal legs share a path; tolerate floating-point drift before using heading.
             same_path = best is not None and abs(detour - best[0]) <= 0.1
             if (best is None or detour < best[0] - 0.1
