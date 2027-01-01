@@ -23,7 +23,7 @@ import web_server
 SLOW_OPERATION_LOG_THRESHOLD_SECONDS = 0.25
 WEB_PORT = web_server.DEFAULT_PORT
 FEED_GRACE_SECONDS = 15
-MAX_POSITION_AGE_SECONDS = 15
+MESSAGE_TIMEOUT_SECONDS = 59  # tar1090 seenTimeout plus one feeder refresh
 
 ############################################################
 
@@ -248,12 +248,12 @@ def parse_planes(data, my_coords, callsign=None, *, rejected=None):
         elif callsign and flight_num.upper() != callsign:
             continue
 
-        age = entry.get("seen_pos", 0)
+        age = entry.get("seen", entry.get("seen_pos", 0))
         if rejected is not None:
             key = (flight_num.upper(), registration.upper())
-            rejected[key] = ("stale_position" if valid_number(age) and age > MAX_POSITION_AGE_SECONDS
+            rejected[key] = ("stale_message" if valid_number(age) and age >= MESSAGE_TIMEOUT_SECONDS
                              else "invalid_data")
-        if not valid_number(age) or not 0 <= age <= MAX_POSITION_AGE_SECONDS:
+        if not valid_number(age) or not 0 <= age < MESSAGE_TIMEOUT_SECONDS:
             continue
         lat, lon = entry.get("lat"), entry.get("lon")
         if not (valid_number(lat) and -90 <= lat <= 90
