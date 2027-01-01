@@ -71,7 +71,7 @@ The links above open screenshots with sample data. The Pi renders the dashboard 
 
 ### Board layout
 
-Edit `BOARD_LAYOUT` at the top of [renderer.py](renderer.py) and restart the Pi tracker. Each flight sends those coordinates to the ESP32. The dashboard preview uses the same positions. Older layout entries in settings.json are ignored.
+Edit `BOARD_LAYOUT` at the top of [renderer.py](renderer.py) and restart the Pi tracker. For distance, speed and heading, X marks the last pixel of the field. Use 127 for flush right or 126 for a one-pixel margin. The Pi calculates each starting position for both the ESP32 and the dashboard preview. Older layout entries in settings.json are ignored.
 
 ### Display controls
 

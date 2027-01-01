@@ -125,6 +125,23 @@ void text(Adafruit_GFX &out, int x, int y, const String &value) {
   font.drawUTF8(x,y+10,value.c_str()+offset);
 }
 
+void measurement(Position pos, const String &value) {
+  // Two 5px letters with a 1px gap, aligned with the digits. Match pi/renderer.py.
+  static const uint16_t nm[] = {0x000, 0x000, 0x000, 0x59a, 0x655, 0x455, 0x455, 0x455, 0x451};
+  static const uint16_t kt[] = {0x400, 0x408, 0x408, 0x49e, 0x508, 0x608, 0x508, 0x489, 0x446};
+  const uint16_t *rows = value.endsWith("nm") ? nm : value.endsWith("kt") ? kt : nullptr;
+  if (!rows) {
+    text(canvas,pos.x,pos.top,value);
+    return;
+  }
+  String number = value.substring(0,value.length()-2);
+  text(canvas,pos.x,pos.top,number);
+  int x = pos.x + 7 * number.length();
+  for (int r=0; r<9; ++r)
+    for (int c=0; c<11; ++c)
+      if (rows[r] & (1024 >> c)) canvas.drawPixel(x+c,pos.top+1+r,WHITE);
+}
+
 void drawGlyph(GFXcanvas1 &cell, char c) {
   cell.fillScreen(0);
   font.begin(cell);
@@ -340,8 +357,8 @@ void render(cJSON *doc) {
   };
   nameAt(aircraft,layout.aircraft,aircraftMarquee);
   nameAt(airline,layout.airline,airlineMarquee);
-  text(canvas,layout.distance.x,layout.distance.top,field("distance"));
-  text(canvas,layout.speed.x,layout.speed.top,field("speed"));
+  measurement(layout.distance,field("distance"));
+  measurement(layout.speed,field("speed"));
   text(canvas,layout.altitude.x,layout.altitude.top,field("altitude"));
   text(canvas,layout.heading.x,layout.heading.top,field("heading"));
 

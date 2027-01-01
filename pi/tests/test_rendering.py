@@ -9,6 +9,22 @@ tracker = runpy.run_path(str(Path(__file__).resolve().parents[1] / "flight-track
 
 
 class RenderingTests(unittest.TestCase):
+    def test_right_column_anchors(self):
+        flight = tracker["Message"]("ZZZ1", 3000, "Test", "B738", "ORD", "EWR",
+                                    90, None, 12, 9)
+        positions = dict(renderer.BOARD_LAYOUT, distance=[127, 7], speed=[125, 19],
+                         heading=[124, 31])
+        with patch.object(renderer, "BOARD_LAYOUT", positions):
+            for distance, speed, digits, track in [(12, 99, 2, 90), (1.2, 410, 3, 225)]:
+                msg = flight._replace(distance=distance, speed=speed, track=track)
+                layout = renderer.display_signature(msg)[0]["layout"]
+                self.assertEqual(layout["distance"], [128 - 11 - digits * 7, 7])
+                self.assertEqual(layout["speed"], [126 - 11 - digits * 7, 19])
+                self.assertEqual(layout["heading"], [104, 31])
+            blank = renderer.display_signature(flight._replace(speed=None, track=None))[0]
+            self.assertLessEqual(blank["layout"]["speed"][0], 121)
+            self.assertLessEqual(blank["layout"]["heading"][0], 121)
+
     def test_altitude_arrows_match_map_cutoffs(self):
         for rate in (-245, -64, 0, 64, 245, None):
             self.assertEqual(renderer.fmt_alt(40000, rate), "40000ft")
@@ -55,7 +71,7 @@ class RenderingTests(unittest.TestCase):
         with patch.object(renderer, "BOARD_LAYOUT", positions):
             tracker["show_message"](board, message, preview=preview)
             frame, marquee = preview.set_preview.call_args.args
-            self.assertEqual(board.send_flight.call_args.args[0]["layout"], positions)
+            self.assertEqual(board.send_flight.call_args.args[0]["layout"]["aircraft"], [x, y + delta])
             self.assertNotEqual(frame.tobytes(), old_frame.tobytes())
             self.assertEqual(frame.tobytes(), renderer.render(message).tobytes())
             self.assertEqual(marquee[0]["ct"], old_mask["ct"] + delta)

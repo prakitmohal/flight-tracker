@@ -12,12 +12,13 @@ import aircraft_names
 # ---- Board layout (128 x 64 pixels) -----------------------------------------
 # Edit [X, Y] here and restart the Pi tracker. The preview and ESP32 use this
 # same table. Y is the middle of a 12-pixel row (6 to 58).
-# X is the left edge, except for aircraft and airline where it is the center.
+# X is the inclusive right edge for distance, speed and heading (127 = last pixel).
+# Aircraft and airline use the center. All other fields use the left edge.
 # Long names scroll across the full width. The logo occupies the top-left 36 x 36.
 BOARD_LAYOUT = {
-    "flight":   [38,  7],    "distance": [92,   7],
-    "route":    [38, 19],    "speed":    [92,  19],
-    "altitude": [38, 31],    "heading":  [106, 31],
+    "flight":   [38,  7],    "distance": [125,  7],
+    "route":    [38, 19],    "speed":    [125, 19],
+    "altitude": [38, 31],    "heading":  [121, 31],
 
     "airline":  [64, 44],
     "aircraft": [64, 56],
@@ -154,6 +155,26 @@ def draw_arrow_field(d, x, y, text):
         x += font.getlength(char)
 
 
+# Two 5px letters with a 1px gap, matching esp32/flight_display.h.
+UNIT_ROWS = {
+    "nm": (0x000, 0x000, 0x000, 0x59a, 0x655, 0x455, 0x455, 0x455, 0x451),
+    "kt": (0x400, 0x408, 0x408, 0x49e, 0x508, 0x608, 0x508, 0x489, 0x446),
+}
+
+
+def draw_measurement(d, x, y, text):
+    rows = UNIT_ROWS.get(text[-2:])
+    if not rows:
+        return draw_arrow_field(d, x, y, text)
+    number = text[:-2]
+    draw_arrow_field(d, x, y, number)
+    left = x + 7 * len(number)
+    for r, bits in enumerate(rows):
+        for c in range(11):
+            if bits & (1024 >> c):
+                d.point((left + c, y - 4 + r), fill="white")
+
+
 def draw_name(d, text, x, y):
     f = init_font()
     text_width = d.textlength(text, font=f)
@@ -186,7 +207,9 @@ def render_fields(fields, logo, timings=None):
         img.paste(logo, (1, 1))
 
     route = fields["origin"] + ARROW_LOGO + fields["destination"] if fields["origin"] else ""
-    for key in ("flight", "distance", "route", "speed", "altitude", "heading"):
+    for key in ("distance", "speed"):
+        draw_measurement(d, *layout[key], fields[key])
+    for key in ("flight", "route", "altitude", "heading"):
         draw_arrow_field(d, *layout[key], route if key == "route" else fields[key])
     for key in ("aircraft", "airline"):
         if fields[key]:
@@ -202,7 +225,6 @@ def display_signature(m):
 
     # Compare the actual transmitted values, plus the inputs to logo selection.
     fields = {
-        "layout": BOARD_LAYOUT,
         "flight": airlines.display_flight(m.flightNum, m.registration) or "",
         "origin": m.origin or "",
         "destination": m.destination or "",
@@ -213,6 +235,17 @@ def display_signature(m):
         "airline": airlines.display_airline(m.flightNum, m.airline, m.registration).upper() or "",
         "aircraft": aircraft_names.display_name(m.aircraft) or "",
     }
+    # Resolve once so the preview and ESP32 receive identical left edges.
+    layout = BOARD_LAYOUT.copy()
+    for key in ("distance", "speed", "heading"):
+        right, y = BOARD_LAYOUT[key]
+        text = fields[key]
+        width = 7 * len(text)
+        if text[-2:] in UNIT_ROWS:
+            width += 11 - 2 * 7
+        # Empty fields still need a valid cell position in the ESP32 protocol.
+        layout[key] = [max(0, right + 1 - max(7, width)), y]
+    fields["layout"] = layout
     return fields, m.flightNum, m.registration, m.type_code, m.hex_code
 
 
