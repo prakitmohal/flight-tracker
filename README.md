@@ -34,6 +34,8 @@ VRS is accurate enough for this hobby project, which is why it only does the Aer
 3. [Install and start the Pi application](pi/README.md).
 4. Open `http://<pi-ip>:8090`, save and test the two devices in **Connections**, then click **Start tracking** on the dashboard.
 
+The dashboard port is hardcoded to `8090` in [pi/web_server.py](pi/web_server.py). If that port is taken, change `DEFAULT_PORT` to an unused port, restart the tracker, and use the new port in the URL.
+
 ## What did you end up buying?
 
 ### ADS-B feeder

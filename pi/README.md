@@ -44,7 +44,9 @@ python flight-tracker.py
 
 Open **`http://<pi-ip>:8090`** on your phone or computer. Replace `<pi-ip>` with the Pi's address (the one that's running the script). Run `hostname -I` on the Pi if you're unsure.
 
-Keep this on a trusted local network. The HTTP interface has no login, and anyone who can reach it can change settings or shut down the tracker. Don't forward port 8090 to the internet.
+**Need a different port?** The dashboard port is hardcoded in [web_server.py](web_server.py). If `8090` is taken, change `DEFAULT_PORT = 8090` to an unused port (for example, `DEFAULT_PORT = 8091`), restart the tracker, and open `http://<pi-ip>:8091` if you chose that port.
+
+Keep this on a trusted local network. The HTTP interface has no login, and anyone who can reach it can change settings or shut down the tracker. Don't forward the dashboard port to the internet.
 
 On a fresh installation you'll land on **Connections**.
 
