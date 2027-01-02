@@ -63,7 +63,7 @@ def prepare_overrides(root):
 OVERRIDES = prepare_overrides(Path(__file__).resolve().parent)
 
 
-def read_rows(path, fields):
+def read_rows(path, fields, *, optional=()):
     """Validate a complete CSV before replacing any live data."""
     try:
         f = path.open(encoding="utf-8-sig", newline="")
@@ -77,4 +77,4 @@ def read_rows(path, fields):
         for row in reader:
             if None in row or None in row.values():
                 raise ValueError(f"incomplete or extra fields on line {reader.line_num}")
-            yield {key: row[key].strip() for key in fields}
+            yield {key: row.get(key, "").strip() for key in (*fields, *optional)}

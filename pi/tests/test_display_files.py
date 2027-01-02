@@ -99,6 +99,24 @@ class DisplayFileTests(unittest.TestCase):
         self.assertTrue(self.files.poll(90))
         self.assertEqual(routes.apply_overrides("JFK", "ORD"), ("JFK", "ORD"))
 
+    def test_display_offset_and_validation(self):
+        path = self.root / "branding.csv"
+        header = "operator,brand,name,flightPrefix,logo,flightOffset\n"
+        path.write_text(header + "JZA,,Jazz,AC,ACA,8000\nXYZ,,Other,XY,XYZ,\n")
+        self.assertTrue(self.files.poll(30))
+        for number, expected in (("1", "8001"), ("51", "8051"), ("836", "8836"),
+                                 ("999", "8999"), ("0", "0"), ("1000", "1000"),
+                                 ("7951", "7951"), ("8836", "8836"), ("83A", "83A")):
+            self.assertEqual(airlines.display_flight("JZA" + number), "AC" + expected)
+        self.assertEqual(airlines.display_flight("XYZ836"), "XY836")
+        self.assertEqual(airlines.logo_code("JZA836"), "ACA")
+        self.assertEqual(airlines.display_flight("JZA836", "JZA836"), "JZA836")
+        with patch.dict(airlines.FLIGHT_OVERRIDES, JZA836="AC123"):
+            self.assertEqual(airlines.display_flight("JZA836"), "AC123")
+        path.write_text(header + "JZA,,Jazz,AC,ACA,bad\n")
+        self.assertFalse(self.files.poll(60))
+        self.assertEqual(airlines.display_flight("JZA836"), "AC8836")
+
     def test_branding_priority_and_reload(self):
         path = self.root / "branding.csv"
         header = "operator,brand,name,flightPrefix,logo\n"

@@ -43,14 +43,17 @@ def reload_override(filename):
     elif filename == "branding.csv":
         rules = {}
         fields = ("operator", "brand", "name", "flightprefix", "logo")
-        for row in read_rows(path, fields):
+        for row in read_rows(path, fields, optional=("flightoffset",)):
             operator = row["operator"].upper()
             key = (operator, row["brand"].upper())
             if len(operator) != 3 or not row["name"]:
                 raise ValueError("expected a three-character operator and display name")
             if key in rules:
                 raise ValueError(f"duplicate branding rule for {key}")
-            rules[key] = (row["name"], row["flightprefix"].upper(), row["logo"].upper())
+            offset = row["flightoffset"] or "0"
+            if not offset.isascii() or not offset.isdigit() or int(offset) > 9000:
+                raise ValueError(f"expected flightOffset from 0 to 9000 for {key}")
+            rules[key] = (row["name"], row["flightprefix"].upper(), row["logo"].upper(), int(offset))
         BRANDING = rules
     elif filename == "regional.csv":
         REGIONAL = {
@@ -152,13 +155,15 @@ def display_flight(callsign, registration=None):
     if not flight_suffix or not flight_suffix[0].isdigit():
         return callsign
 
-    partner = _partner_airline(callsign, registration)
-    airline = BRANDING.get((prefix, ""))
-    airline_data = AIRLINES.get(prefix)
-    if partner:
-        ticket = partner[1]
-    elif airline:
-        ticket = airline[1]
+    branding = _partner_airline(callsign, registration) or BRANDING.get((prefix, ""))
+    if branding:
+        _, ticket, _, offset = branding
+        # Only the displayed number changes. Keep the broadcast ID for routes.
+        if ticket and offset and flight_suffix.isascii() and flight_suffix.isdigit():
+            number = int(flight_suffix)
+            if 1 <= number <= 999:
+                flight_suffix = str(number + offset)
     else:
+        airline_data = AIRLINES.get(prefix)
         ticket = airline_data[1] if airline_data else None
     return (ticket + flight_suffix) if ticket else callsign
