@@ -130,7 +130,8 @@ def fmt_speed(speed):
         or not math.isfinite(speed)
     ):
         return ""
-    return f"{speed:.0f}kt"
+    # Match tar1090 Math.round: half knots round toward positive infinity.
+    return f"{math.floor(speed + 0.5)}kt"
 
 
 def fmt_heading(track):

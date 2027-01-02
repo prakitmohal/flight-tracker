@@ -25,6 +25,8 @@ SLOW_OPERATION_LOG_THRESHOLD_SECONDS = 0.25
 WEB_PORT = web_server.DEFAULT_PORT
 FEED_GRACE_SECONDS = 15
 MESSAGE_TIMEOUT_SECONDS = 59  # tar1090 seenTimeout plus one feeder refresh
+HISTORY_TIMEOUT_SECONDS = 15 * 60
+CALLSIGN_TIMEOUT_SECONDS = 10 * 60
 
 ############################################################
 
@@ -255,21 +257,68 @@ def adsb_row(entry):
     return isinstance(source, str) and source.startswith("adsb")
 
 
+class AircraftHistory(dict):
+    """Keep hidden aircraft available until tar1090's next history cleanup."""
+    last_cleanup = None
+
+    def expire(self, now):
+        if self.last_cleanup is not None:
+            if now < self.last_cleanup:
+                self.clear()
+            elif now - self.last_cleanup <= 60:
+                return
+        self.last_cleanup = now
+        for address, row in list(self.items()):
+            if not 0 <= now - row["last_seen"] <= HISTORY_TIMEOUT_SECONDS:
+                del self[address]
+
+    def missing_planes(self, now, present):
+        """Keep absent rows visible only for the remaining message lifetime."""
+        for address, row in self.items():
+            if address in present:
+                continue
+            plane = row.get("plane")
+            if plane is None:
+                continue
+            if not 0 <= now - row["last_seen"] < MESSAGE_TIMEOUT_SECONDS:
+                del row["plane"]
+                continue
+            yield plane._replace(seen_pos=now - row["position"][2],
+                                 position_cached=True, altitude_cached=plane.altitude != "")
+
+
+def vertical_rate(entry):
+    # A measured zero is meaningful and takes precedence over any fallback.
+    for field in ("baro_rate", "geom_rate", "vert_rate"):
+        if valid_number(entry.get(field)):
+            return entry[field]
+    return None
+
+
 def parse_planes(data, my_coords, callsign=None, *, rejected=None, live_cache=None):
     # Live selection mirrors tar1090. Manual lookup still uses the raw snapshot.
     if live_cache is not None:
         now = float(data["now"])
-        for address, previous in list(live_cache.items()):
-            if not 0 <= now - previous["last_seen"] < MESSAGE_TIMEOUT_SECONDS:
-                del live_cache[address]
+        live_cache.expire(now)
+        present = set()
     flight_data = []
     for entry in data.get("aircraft", []):
         if not isinstance(entry, dict):
             continue
+        hex_code = entry.get("hex") if isinstance(entry.get("hex"), str) else ""
+        address = hex_code.lower()
+        # An explicit stale, invalid or non-ADS-B row supersedes a previous
+        # snapshot too. Only completely absent aircraft can use missing_planes.
+        if live_cache is not None:
+            present.add(address)
+            if address in live_cache:
+                live_cache[address].pop("plane", None)
         if any(entry.get(k) is not None and not isinstance(entry[k], str)
                for k in ("flight", "r", "desc", "t", "ownOp")):
             continue
         flight_num = (entry.get("flight") or "").strip()
+        if live_cache is not None and flight_num == "@@@@@@@@":
+            flight_num = ""
         has_callsign = bool(flight_num)
         registration = (entry.get("r") or "").strip()
         if is_registration(flight_num, registration):
@@ -286,38 +335,38 @@ def parse_planes(data, my_coords, callsign=None, *, rejected=None, live_cache=No
                              else "invalid_data")
         if not valid_number(age) or not 0 <= age < MESSAGE_TIMEOUT_SECONDS:
             continue
-        hex_code = entry.get("hex") if isinstance(entry.get("hex"), str) else ""
         lat, lon = entry.get("lat"), entry.get("lon")
         altitude = entry.get("alt_baro")
         cached_alt = cached_pos = False
         seen_pos = entry.get("seen_pos")
         if live_cache is not None:
-            address = hex_code.lower()
             if not adsb_row(entry):
-                live_cache.pop(address, None)
                 if rejected is not None:
                     rejected[key] = "not_adsb"
                 continue
             row = {}
             if re.fullmatch(r"~?[0-9a-f]{6}", address):
                 row = live_cache.setdefault(address, {})
+                previous_reg = row.get("registration", "")
+                if registration and previous_reg and not is_registration(registration, previous_reg):
+                    row.clear()
                 row["last_seen"] = now - age
+                if registration:
+                    row["registration"] = registration
 
-            # A missing flight field is not a new flight. Never cache the
-            # registration/hex fallback as a broadcast callsign.
+            # tar1090 timestamps the last supplied flight field independently
+            # of message age. Reading a saved callsign never renews it.
             if has_callsign:
                 row["callsign"] = flight_num
-                row["registration"] = registration
+                row["flight_time"] = now
             elif "callsign" in row:
-                previous_reg = row["registration"]
-                if registration and previous_reg and not is_registration(registration, previous_reg):
+                if entry.get("flight") is not None or now - row["flight_time"] > CALLSIGN_TIMEOUT_SECONDS:
                     del row["callsign"]
                 else:
                     flight_num = row["callsign"]
-                    registration = registration or previous_reg
-                    row["registration"] = registration
+                    registration = registration or row.get("registration", "")
 
-            # tar1090 keeps the last position and altitude while messages continue.
+            # Position and altitude survive gaps until the entire record expires.
             if lat is None and lon is None and "position" in row:
                 lat, lon, position_time = row["position"]
                 seen_pos = now - position_time
@@ -346,20 +395,25 @@ def parse_planes(data, my_coords, callsign=None, *, rejected=None, live_cache=No
                 live_cache is not None and altitude == ""):
             continue
         if any(entry.get(k) is not None and not valid_number(entry[k])
-               for k in ("track", "gs", "baro_rate")):
+               for k in ("track", "gs")):
             continue
 
         if rejected is not None:
             rejected.pop(key, None)
         # OpenLayers uses a spherical Earth with a mean radius of 6371.0088 km.
         distance = geopy.distance.great_circle(my_coords, (lat, lon), radius=6371.0088).nm
-        flight_data.append(Plane(
+        plane = Plane(
             flight_num, distance, altitude,
             entry.get("desc") or entry.get("t"), entry.get("ownOp"),
             lat, lon, entry.get("track"), registration, entry.get("gs"),
-            entry.get("baro_rate"), entry.get("t") or "",
+            vertical_rate(entry), entry.get("t") or "",
             hex_code, seen_pos, has_callsign, cached_alt, cached_pos,
-        ))
+        )
+        flight_data.append(plane)
+        if live_cache is not None and address in live_cache:
+            row["plane"] = plane
+    if live_cache is not None:
+        flight_data.extend(live_cache.missing_planes(now, present))
     return flight_data
 
 
@@ -439,7 +493,7 @@ def track(tracker_state, tracker_settings, feeder_session, board_cleanup):
 
 def _track(tracker_state, tracker_settings, feeder_session, board_cleanup, worker):
     display_files = DisplayFiles()
-    live_cache = {}
+    live_cache = AircraftHistory()
     pending_routes = {}
     lookup_settings = None
     board = None
@@ -513,7 +567,7 @@ def _track(tracker_state, tracker_settings, feeder_session, board_cleanup, worke
             cleared = False
             tracker_state.set_feeder_error(None)
             snapshot_on_board = False
-            live_cache.clear()
+            live_cache = AircraftHistory()
             feeder_url = next_feed
             my_coords = None
             display_power_active = None
