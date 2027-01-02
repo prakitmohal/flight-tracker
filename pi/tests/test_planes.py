@@ -12,6 +12,51 @@ AIRCRAFT = dict(flight="UAL123 ", lat=0, lon=0.0255, alt_baro=3000)
 
 
 class PlaneTests(unittest.TestCase):
+    def test_live_adsb_ranking_and_cached_fields(self):
+        cache = {}
+        near = dict(AIRCRAFT, type="adsb_icao", hex="AbC123", seen=2)
+        far = dict(AIRCRAFT, type="adsb_icao", flight="UAL456", hex="aaaaaa", lon=0.1)
+
+        def closest(now):
+            planes = parse_planes({"now": now, "aircraft": [near, far]}, (0, 0),
+                                  live_cache=cache)
+            return min(planes, key=lambda plane: plane.distance)
+
+        self.assertFalse(closest(100).altitude_cached)
+        del near["alt_baro"]
+        near.update(hex="abc123", seen=0)
+        plane = closest(102)
+        self.assertEqual((plane.flightNum, plane.altitude), ("UAL123", 3000))
+        self.assertTrue(plane.altitude_cached)
+        del near["lat"], near["lon"]
+        self.assertTrue(closest(140).position_cached)
+        self.assertEqual(closest(178).altitude, 3000)
+        near["seen"] = 59
+        self.assertEqual(closest(237).flightNum, "UAL456")
+        self.assertNotIn("abc123", cache)
+
+    def test_live_source_filter_and_missing_fields(self):
+        cache = {}
+        def parse(**values):
+            entry = dict(AIRCRAFT, **values)
+            return parse_planes({"now": 100, "aircraft": [entry]}, (0, 0), live_cache=cache)
+
+        for source in ("mode_s", "mlat", "tisb_icao", "adsr_icao"):
+            self.assertFalse(parse(type=source))
+        self.assertFalse(parse(type="adsb_icao", mlat=["lat", "lon"]))
+        plane, = parse(type="adsb_icao", flight="", r="N100", alt_baro=None, alt_geom=2200)
+        self.assertEqual((plane.flightNum, plane.altitude), ("N100", 2200))
+        plane, = parse(type="adsb_icao", flight="", hex="abcdef", alt_baro=None)
+        self.assertEqual((plane.flightNum, plane.altitude), ("ABCDEF", ""))
+        self.assertFalse(parse(type="adsb_icao", hex="000001", lat=None, lon=None))
+        self.assertEqual(parse(type="adsb_icao", hex="abcdef", alt_baro="ground")[0].altitude, "ground")
+
+    def test_spherical_distance_matches_dashboard_order(self):
+        east = dict(AIRCRAFT, flight="EAST", lat=0, lon=0.0999)
+        north = dict(AIRCRAFT, flight="NORTH", lat=0.1, lon=0)
+        planes = parse_planes({"now": 100, "aircraft": [north, east]}, (0, 0), live_cache={})
+        self.assertEqual(min(planes, key=lambda p: p.distance).flightNum, "EAST")
+
     def test_selection_diagnostics(self):
         previous = dict(AIRCRAFT, r="N123", seen_pos=15)
         other = dict(AIRCRAFT, flight="UAL456", lon=0.01)
