@@ -6,6 +6,16 @@ from override_files import prepare_overrides
 
 
 class OverrideFileTests(unittest.TestCase):
+    def test_aircraft_names_seeded_once(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            names = prepare_overrides(root) / "aircraftName.csv"
+            example = Path(__file__).resolve().parents[1] / "overrides/aircraftName.example.csv"
+            self.assertEqual(names.read_bytes(), example.read_bytes())
+            names.write_text("match,replacement\n")
+            prepare_overrides(root)
+            self.assertEqual(names.read_text(), "match,replacement\n")
+
     def test_split_preserves_blank_brands_and_optional_fields(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

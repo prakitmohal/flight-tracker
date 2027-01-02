@@ -31,7 +31,7 @@ AIRLINES = _load_airlines()
 
 
 def reload_override(filename):
-    global FLIGHT_OVERRIDES, REGIONAL, REGISTRATIONS
+    global FLIGHT_OVERRIDES, REGIONAL, REGISTRATIONS, BRANDING
     path = OVERRIDES / filename
     if filename == "flightNumber.csv":
         FLIGHT_OVERRIDES = {
@@ -39,6 +39,18 @@ def reload_override(filename):
             for row in read_rows(path, ("callsign", "flight"))
             if row["callsign"] and row["flight"]
         }
+    elif filename == "branding.csv":
+        rules = {}
+        fields = ("operator", "brand", "name", "flightprefix", "logo")
+        for row in read_rows(path, fields):
+            operator = row["operator"].upper()
+            key = (operator, row["brand"].upper())
+            if len(operator) != 3 or not row["name"]:
+                raise ValueError("expected a three-character operator and display name")
+            if key in rules:
+                raise ValueError(f"duplicate branding rule for {key}")
+            rules[key] = (row["name"], row["flightprefix"].upper(), row["logo"].upper())
+        BRANDING = rules
     elif filename == "regional.csv":
         REGIONAL = {
             registration_key(row["reg"]): row
@@ -51,28 +63,14 @@ def reload_override(filename):
         }
 
 
-OVERRIDE_NAMES = ("flightNumber.csv", "regional.csv", "registration.csv")
+OVERRIDE_NAMES = ("flightNumber.csv", "regional.csv", "registration.csv", "branding.csv")
+BRANDING = {}
 FLIGHT_OVERRIDES, REGIONAL, REGISTRATIONS = {}, {}, {}
 for filename in OVERRIDE_NAMES:
     try:
         reload_override(filename)
     except (OSError, ValueError, csv.Error) as exc:
         print(f"Could not load {filename}:", exc)
-
-
-PARTNER_AIRLINES = {
-    "RPA": {
-        "AAL": ("Republic DBA American Eagle", "AA", "AAL"),
-        "DAL": ("Republic DBA Delta Connection", "DL", "DAL"),
-        "UAL": ("Republic DBA United Express", "UA", "UAL"),
-    },
-    "SKW": {
-        "AAL": ("SkyWest DBA American Eagle", "AA", "AAL"),
-        "DAL": ("SkyWest DBA Delta Connection", "DL", "DAL"),
-        "UAL": ("SkyWest DBA United Express", "UA", "UAL"),
-        "ASA": ("SkyWest DBA Alaska SkyWest", "AS", "ASA"),
-    },
-}
 
 
 def _partner_airline(callsign, registration):
@@ -84,21 +82,8 @@ def _partner_airline(callsign, registration):
     if not record or record["operator"].upper() != prefix:
         return None
 
-    return PARTNER_AIRLINES.get(prefix, {}).get(record["brand"].upper())
-
-# Callsign prefix -> (display name, boarding-pass code, logo code).
-CALLSIGN_AIRLINES = {
-    "ASH": ("Mesa DBA United Express",          "UA", "UAL"),  # Mesa operates for United
-    "EDV": ("Endeavor DBA Delta Connection",    "DL", "DAL"),  # Endeavor Air is owned by Delta
-    "ENY": ("Envoy DBA American Eagle",         "AA", "AAL"),  # Envoy is owned by American
-    "GJS": ("GoJet DBA United Express",         "UA", "UAL"),  # GoJet operates for United
-    "JIA": ("PSA DBA American Eagle",           "AA", "AAL"),  # PSA Airlines is owned by American
-    "JZA": ("Jazz DBA Air Canada Express",      "AC", "ACA"),  # Jazz Aviation operates Air Canada flights
-    "PDT": ("Piedmont DBA American Eagle",      "AA", "AAL"),  # Piedmont is owned by American
-    "ROU": ("Air Canada Rouge",                 "AC", "ROU"),  # Air Canada Rouge uses AC's code
-    "QXE": ("Horizon Air DBA Alaska Horizon",   "AS", "ASA"),  # Horizon Air is owned by Alaska
-    "UCA": ("CommuteAir DBA United Express",    "UA", "UAL"),  # CommuteAir operates for United
-}
+    brand = record["brand"].upper()
+    return BRANDING.get((prefix, brand)) if brand else None
 
 
 def _ambiguous_callsign(callsign, registration):
@@ -127,7 +112,7 @@ def display_airline(callsign, owner=None, registration=None):
         return partner[0]
     if _ambiguous_callsign(callsign, registration):
         return ""
-    airline = CALLSIGN_AIRLINES.get(prefix)
+    airline = BRANDING.get((prefix, ""))
     if airline:
         return airline[0]
     airline = AIRLINES.get(prefix)
@@ -147,10 +132,10 @@ def logo_code(callsign, registration=None):
 
     partner = _partner_airline(callsign, registration)
     if partner:
-        return partner[2]
+        return partner[2] or prefix
     if _ambiguous_callsign(callsign, registration):
         return ""
-    airline = CALLSIGN_AIRLINES.get(prefix)
+    airline = BRANDING.get((prefix, ""))
     return airline[2] if airline and airline[2] else prefix
 
 
@@ -166,7 +151,7 @@ def display_flight(callsign, registration=None):
         return callsign
 
     partner = _partner_airline(callsign, registration)
-    airline = CALLSIGN_AIRLINES.get(prefix)
+    airline = BRANDING.get((prefix, ""))
     airline_data = AIRLINES.get(prefix)
     if partner:
         ticket = partner[1]

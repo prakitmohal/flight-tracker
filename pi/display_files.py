@@ -2,6 +2,7 @@
 import csv
 import os
 
+import aircraft_names
 import airlines
 import renderer
 import routes
@@ -36,13 +37,15 @@ class DisplayFiles:
         self.next_check = now + 30
         changed = False
         paths = [airlines.OVERRIDES / name for name in airlines.OVERRIDE_NAMES]
-        for path in [*paths, routes.ROUTE_OVERRIDE_FILE]:
+        for path in [*paths, routes.ROUTE_OVERRIDE_FILE, aircraft_names.NAME_FILE]:
             try:
                 stamp = _stamp(path)
                 if path in self.stamps and self.stamps[path] == stamp:
                     continue
                 if path == routes.ROUTE_OVERRIDE_FILE:
                     routes.reload_airport_codes()
+                elif path == aircraft_names.NAME_FILE:
+                    aircraft_names.reload_names()
                 else:
                     airlines.reload_override(path.name)
                 self.stamps[path] = stamp

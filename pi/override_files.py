@@ -35,6 +35,13 @@ def _split_registrations(source, regional):
 def prepare_overrides(root):
     directory = root / "overrides"
     directory.mkdir(exist_ok=True)
+    for stem in ("aircraftName", "branding"):
+        path = directory / f"{stem}.csv"
+        if not path.exists():
+            example = Path(__file__).parent / "overrides" / f"{stem}.example.csv"
+            defaults = example.read_bytes()
+            with path.open("xb") as target:
+                target.write(defaults)
     for old_name, name, header in (
         ("reglist.csv", "registration.csv", "reg,name,logo"),
         (None, "regional.csv", "reg,operator,brand"),

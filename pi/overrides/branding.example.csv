@@ -1,0 +1,18 @@
+operator,brand,name,flightPrefix,logo
+RPA,AAL,Republic DBA American Eagle,AA,AAL
+RPA,DAL,Republic DBA Delta Connection,DL,DAL
+RPA,UAL,Republic DBA United Express,UA,UAL
+SKW,AAL,SkyWest DBA American Eagle,AA,AAL
+SKW,DAL,SkyWest DBA Delta Connection,DL,DAL
+SKW,UAL,SkyWest DBA United Express,UA,UAL
+SKW,ASA,SkyWest DBA Alaska SkyWest,AS,ASA
+ASH,,Mesa DBA United Express,UA,UAL
+EDV,,Endeavor DBA Delta Connection,DL,DAL
+ENY,,Envoy DBA American Eagle,AA,AAL
+GJS,,GoJet DBA United Express,UA,UAL
+JIA,,PSA DBA American Eagle,AA,AAL
+JZA,,Jazz DBA Air Canada Express,AC,ACA
+PDT,,Piedmont DBA American Eagle,AA,AAL
+ROU,,Air Canada Rouge,AC,ROU
+QXE,,Horizon Air DBA Alaska Horizon,AS,ASA
+UCA,,CommuteAir DBA United Express,UA,UAL

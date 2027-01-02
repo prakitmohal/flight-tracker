@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
+import aircraft_names
 import airlines
 from display_files import DisplayFiles
 import renderer
@@ -19,9 +20,11 @@ class DisplayFileTests(unittest.TestCase):
         self.logos = self.root / "logos"
         self.logos.mkdir()
         self.codes = self.root / "airportCode.csv"
+        self.names = self.root / "aircraftName.csv"
         for change in (
+            patch.multiple(aircraft_names, NAME_FILE=self.names, _rules=[]),
             patch.multiple(airlines, OVERRIDES=self.root, FLIGHT_OVERRIDES={},
-                           REGIONAL={}, REGISTRATIONS={}),
+                           REGIONAL={}, REGISTRATIONS={}, BRANDING={}),
             patch.multiple(routes, ROUTE_OVERRIDE_FILE=self.codes, _route_overrides={}),
             patch.object(renderer, "LOGO_DIR", self.logos),
         ):
@@ -31,7 +34,24 @@ class DisplayFileTests(unittest.TestCase):
         self.files = DisplayFiles()
         self.files.poll(0)
 
+    def test_aircraft_name_reload(self):
+        self.names.write_text("match,replacement\nBoeing,\n(long wing),\nCessna Aircraft Company,Cessna\n")
+        self.assertTrue(self.files.poll(30))
+        display = aircraft_names.display_name
+        self.assertEqual(display("BOEING 737 (long wing)"), "737")
+        self.assertEqual(display("BOEING737"), "737")
+        self.assertEqual(display("cessna aircraft company 172"), "CESSNA 172")
+        self.assertEqual(display("A Boeing MODEL"), "A BOEING MODEL")
+        self.names.write_text("match,replacement\nBoeing,B\n,invalid\n")
+        self.assertFalse(self.files.poll(60))
+        self.assertEqual(display("Boeing 737"), "737")
+        self.names.write_text("match,replacement\n")
+        self.assertTrue(self.files.poll(90))
+        self.assertEqual(display("Boeing 737"), "BOEING 737")
+
     def test_refresh_all_overrides_without_vrs_update(self):
+        (self.root / "branding.csv").write_text(
+            "operator,brand,name,flightPrefix,logo\nSKW,UAL,SkyWest DBA United Express,UA,UAL\n")
         (self.root / "flightNumber.csv").write_text("callsign,flight\nVIR46K,VS46\n")
         (self.root / "registration.csv").write_text("reg,name,logo\nN123,Example,custom\n")
         (self.root / "regional.csv").write_text("reg,operator,brand\nN456,SKW,UAL\n")
@@ -50,6 +70,29 @@ class DisplayFileTests(unittest.TestCase):
         self.codes.unlink()
         self.assertTrue(self.files.poll(90))
         self.assertEqual(routes.apply_overrides("JFK", "ORD"), ("JFK", "ORD"))
+
+    def test_branding_priority_and_reload(self):
+        path = self.root / "branding.csv"
+        header = "operator,brand,name,flightPrefix,logo\n"
+        default = "xyz,,Default,xy,xyz\n"
+        path.write_text(header + default + "XYZ,abc,Partner,ab,abc\n")
+        (self.root / "regional.csv").write_text(
+            "reg,operator,brand\nN1,XYZ,ABC\nN2,OTHER,ABC\nN3,XYZ,\n")
+        self.files.poll(30)
+
+        def displayed(reg):
+            return (airlines.display_airline("XYZ42", registration=reg),
+                    airlines.display_flight("XYZ42", reg), airlines.logo_code("XYZ42", reg))
+
+        self.assertEqual(displayed("N1"), ("Partner", "AB42", "ABC"))
+        for reg in ("N2", "N3", None):
+            self.assertEqual(displayed(reg), ("Default", "XY42", "XYZ"))
+        path.write_text(header + default + default)
+        self.assertFalse(self.files.poll(60))
+        self.assertEqual(displayed("N1"), ("Partner", "AB42", "ABC"))
+        path.write_text(header + default)
+        self.assertTrue(self.files.poll(90))
+        self.assertEqual(displayed("N1"), ("Default", "XY42", "XYZ"))
 
     def test_incomplete_save_keeps_previous_values(self):
         self.codes.write_text("code,override\nJFK,NYC\n")
