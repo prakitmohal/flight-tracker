@@ -1,7 +1,7 @@
 import csv
 from pathlib import Path
 
-from identifiers import is_registration, matches_registration_format, registration_key
+from identifiers import is_registration, matches_registration_format, registration_key, unpadded_flight
 from override_files import OVERRIDES, read_rows
 
 
@@ -146,6 +146,7 @@ def display_flight(callsign, registration=None):
     override = FLIGHT_OVERRIDES.get(callsign.strip().upper())
     if override:
         return override
+    callsign = unpadded_flight(callsign)
     prefix = callsign[:3].upper()
     flight_suffix = callsign[3:]
     if not flight_suffix or not flight_suffix[0].isdigit():

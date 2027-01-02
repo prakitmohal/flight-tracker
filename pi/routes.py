@@ -131,7 +131,9 @@ def lookup_route(callsign, lat, lon, track=None):
     plane = (lat, lon)
 
     best = None
-    for codes in table.get(callsign, []):
+    # A padded callsign can have its own route. Prefer the exact record.
+    route_key = callsign if callsign in table else identifiers.unpadded_flight(callsign)
+    for codes in table.get(route_key, []):
         stops = codes.split("-")
         for o, d in zip(stops, stops[1:]):
             if o not in _airports or d not in _airports:

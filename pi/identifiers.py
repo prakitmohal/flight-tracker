@@ -29,6 +29,11 @@ def matches_registration_format(key):
     return any(pattern.fullmatch(key) for pattern in _registration_formats())
 
 
+def unpadded_flight(callsign):
+    """Keep the three-letter operator, at least one digit and any suffix."""
+    return re.sub(r"^([A-Za-z]{3})0+(?=[0-9])", r"\1", callsign)
+
+
 def registration_key(value):
     return "".join((value or "").split()).replace("-", "").upper()
 

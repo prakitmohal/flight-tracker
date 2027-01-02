@@ -56,6 +56,26 @@ class RegistrationTests(unittest.TestCase):
                 self.assertEqual(airlines.display_flight("CGGMH", "N1004A"), "Custom")
                 self.assertEqual(airlines.logo_code("CGGMH", "N1004A"), "CGG")
 
+    def test_unpadded_flight_display(self):
+        with patch.dict(airlines.AIRLINES, KAL=("Korean Air", "KE"), XYZ=("Example", "")):
+            self.assertEqual(airlines.display_flight("KAL094"), "KE94")
+            self.assertEqual(airlines.display_flight("KAL009A"), "KE9A")
+            self.assertEqual(airlines.display_flight("XYZ000"), "XYZ0")
+            self.assertEqual(airlines.display_flight("KAL101"), "KE101")
+            self.assertEqual(airlines.display_flight("ABC001", "ABC001"), "ABC001")
+            self.assertEqual(airlines.display_flight("N12001"), "N12001")
+            with patch.dict(airlines.FLIGHT_OVERRIDES, KAL094="KE007"):
+                self.assertEqual(airlines.display_flight("KAL094"), "KE007")
+
+    def test_local_route_prefers_exact_before_unpadded(self):
+        table = {"KAL94": ["KIAD-RKSI"]}
+        airports = {"KIAD": ("IAD", 39, -77), "RKSI": ("ICN", 37, 126)}
+        with patch.multiple(routes, _last_pull=time.time(), _airports=airports,
+                            _routes={"KAL": table}):
+            self.assertEqual(routes.lookup_route("KAL094", 39, -77), ("IAD", "ICN"))
+            table["KAL094"] = ["RKSI-KIAD"]
+            self.assertEqual(routes.lookup_route("KAL094", 39, -77), ("ICN", "IAD"))
+
     def test_feeder_to_board(self):
         track = tracker["track"]
         settings = Mock()
