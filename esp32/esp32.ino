@@ -454,7 +454,7 @@ void setup() {
   cfg.gpio.lat = 40; cfg.gpio.oe = 2;   cfg.gpio.clk = 41;
   cfg.driver = HUB75_I2S_CFG::SHIFTREG;
   cfg.clkphase = false;
-  cfg.i2sspeed = HUB75_I2S_CFG::HZ_16M;
+  cfg.i2sspeed = HUB75_I2S_CFG::HZ_20M;
 
   loadState();
   // If startup failed, use a single buffer for one recovery boot.
