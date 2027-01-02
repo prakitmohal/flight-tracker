@@ -77,16 +77,16 @@ def is_chime_scheduled(now, settings=None):
     if not is_display_scheduled(now, settings):
         return False
     day = (now.weekday() + 1) % 7
-    quiet_start = _time_str_to_minutes(settings.get(f"chimeQuietStart_{day}", ""))
-    quiet_end = _time_str_to_minutes(settings.get(f"chimeQuietEnd_{day}", ""))
-    if quiet_start is None or quiet_end is None or quiet_start == quiet_end:
-        return True
-    now_min = now.hour * 60 + now.minute
-    if quiet_start < quiet_end:
-        quiet = quiet_start <= now_min < quiet_end
-    else:
-        quiet = now_min >= quiet_start or now_min < quiet_end
-    return not quiet
+    start = _time_str_to_minutes(settings.get(f"soundStart_{day}"))
+    end = _time_str_to_minutes(settings.get(f"soundEnd_{day}"))
+    if start is None or end is None:
+        return False
+    minute = now.hour * 60 + now.minute
+    if start < end:
+        return start <= minute < end
+    # A wrapping interval covers both ends of this calendar day.
+    # Equal endpoints allow sound throughout the display window.
+    return minute >= start or minute < end
 
 
 def flight_key(plane):

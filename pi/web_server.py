@@ -35,12 +35,9 @@ DEFAULT_DAY_TIMES = {}
 for _i in range(7):
     DEFAULT_DAY_TIMES[f"dispStart_{_i}"] = "09:00"
     DEFAULT_DAY_TIMES[f"dispEnd_{_i}"] = "21:00"
-    if 1 <= _i <= 5:
-        DEFAULT_DAY_TIMES[f"chimeQuietStart_{_i}"] = "09:00"
-        DEFAULT_DAY_TIMES[f"chimeQuietEnd_{_i}"] = "17:00"
-    else:
-        DEFAULT_DAY_TIMES[f"chimeQuietStart_{_i}"] = ""
-        DEFAULT_DAY_TIMES[f"chimeQuietEnd_{_i}"] = ""
+    weekday = 1 <= _i <= 5
+    DEFAULT_DAY_TIMES[f"soundStart_{_i}"] = "17:00" if weekday else "00:00"
+    DEFAULT_DAY_TIMES[f"soundEnd_{_i}"] = "09:00" if weekday else "00:00"
 
 DEFAULT_SETTINGS.update(DEFAULT_DAY_TIMES)
 
@@ -151,8 +148,8 @@ SETTING_VALIDATORS = {
 for _i in range(7):
     SETTING_VALIDATORS[f"dispStart_{_i}"] = _validate_day_time
     SETTING_VALIDATORS[f"dispEnd_{_i}"] = _validate_day_time
-    SETTING_VALIDATORS[f"chimeQuietStart_{_i}"] = _validate_day_time
-    SETTING_VALIDATORS[f"chimeQuietEnd_{_i}"] = _validate_day_time
+    SETTING_VALIDATORS[f"soundStart_{_i}"] = _validate_day_time
+    SETTING_VALIDATORS[f"soundEnd_{_i}"] = _validate_day_time
 
 
 class TrackerSettings:
@@ -177,6 +174,24 @@ class TrackerSettings:
             self.started_once = connections.ready({**connections.DEFAULTS, **raw})
         else:
             self.started_once = raw.get("startedOnce") is True
+        # The complement of a quiet interval swaps its endpoints on the same day.
+        for day in range(7):
+            start, end = f"soundStart_{day}", f"soundEnd_{day}"
+            old_start, old_end = f"chimeQuietStart_{day}", f"chimeQuietEnd_{day}"
+            if start in raw or end in raw or not (old_start in raw or old_end in raw):
+                continue
+            try:
+                first = _validate_day_time(raw.get(old_start, DEFAULT_DAY_TIMES[end]))
+                last = _validate_day_time(raw.get(old_end, DEFAULT_DAY_TIMES[start]))
+            except ValueError:
+                first = last = None
+            if first is None:
+                raw[start] = raw[end] = ""
+            elif not first or not last or first == last:
+                raw[start] = raw[end] = "00:00"
+            else:
+                raw[start], raw[end] = last, first
+
         for key, validator in SETTING_VALIDATORS.items():
             if key in raw:
                 try:

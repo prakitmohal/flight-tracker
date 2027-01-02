@@ -77,9 +77,9 @@ Edit `BOARD_LAYOUT` at the top of [renderer.py](renderer.py) and restart the Pi 
 
 ### Display controls
 
-Use **Display → Split-flap mode** to animate the flight number and route. Turn on **Mechanical sound** to reveal its volume and quiet-hours controls. Sound defaults to off, with volume at 25%. **Respect** mutes the clicks during chime quiet hours. **Ignore** allows clicks whenever the display is active. Neither option changes the alert chime or display schedule.
+Use **Display → Split-flap mode** to animate the flight number and route. Turn on **Mechanical sound** to reveal its volume and sound schedule controls. Sound defaults to off, with volume at 25%. **Respect** mutes the clicks outside sound hours. **Ignore** allows clicks whenever the display is active. Neither option changes the alert chime or display schedule.
 
-Select **Test mechanical sound** beside the volume slider to hear a sample transition on the board. The test plays even during quiet hours and leaves the displayed flight unchanged.
+Select **Test mechanical sound** beside the volume slider to hear a sample transition on the board. The test plays even outside sound hours and leaves the displayed flight unchanged.
 
 The ESP32 remembers these settings. Update both the Pi and board for sound support. This version requires ESP32 firmware with the `/flight` endpoint, even when the effect is off.
 
@@ -96,12 +96,14 @@ The ESP32 remembers these settings. Update both the Pi and board for sound suppo
 | Alert radius | 1.5 nautical miles |
 | High-altitude cutoff | 20,000 ft |
 | Display hours | 9 AM to 9 PM daily |
-| Chime quiet hours | 9 AM to 5 PM Monday through Friday, none on weekends |
+| Sound hours | 5 PM to 9 AM on weekdays, all day on weekends (subject to display hours) |
 | AeroAPI | Off |
 
-**Ignore schedule** on the Dashboard lets tracking run outside display hours until you switch it off, even across restarts. It leaves the weekly schedule intact. Chime quiet hours and **Stop tracking** still apply.
+**Ignore schedule** on the Dashboard lets tracking run outside display hours until you switch it off, even across restarts. It leaves the weekly schedule intact. Sound hours and **Stop tracking** still apply.
 
-Schedules use the Pi's local time. Clear either quiet-hours field to allow chimes throughout that day's display window. Clearing either display time or setting both display times equal disables that day's display.
+Schedules use the Pi's local time. **Sound start** is inclusive and **Sound end** is exclusive. For example, 17:00 to 21:00 enables automatic sound from 5 PM until 9 PM. Clear either sound time to mute the day. Matching times allow sound whenever the display is active. Each row applies to that calendar day only. For example, 17:00 to 09:00 allows sound before 9 AM and from 5 PM onward on that day. Existing quiet hours convert automatically by swapping start and end. Previously unrestricted days become 00:00 to 00:00.
+
+Clearing either display time or setting both display times equal disables that day's display.
 
 ## Which plane wins?
 
@@ -202,7 +204,7 @@ Run from the `pi` directory with the regular tracker stopped to avoid competing 
 | Feeder offline | Check both JSON URLs, the receiver coordinates and the clocks on both devices. A prolonged outage clears stale flight information. |
 | Matrix offline | Try the board's IP address in Connections and check its Wi-Fi connection. |
 | Panel goes dark after a minute | The ESP32 blanks the display after 60 seconds without a Pi heartbeat. Check tracking, the schedule and connectivity. |
-| No chime | Check volume, quiet hours, altitude and whether an alert was already active. Try Play chime on Dashboard. |
+| No chime | Check volume, sound hours, altitude and whether an alert was already active. Try Play chime on Dashboard. |
 | Unexpected aircraft icon, missing flag or route | Check the logo filename and standing data download. Some callsigns have no matching route. |
 | Wrong regional airline | Check the registration and operator in `overrides/regional.csv`. |
 | Upside-down display | Change orientation on Display. |

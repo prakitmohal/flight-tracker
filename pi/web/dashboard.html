@@ -91,7 +91,7 @@
       </div>
       <section class="card">
         <div class="card-title"><h2>Weekly schedule</h2></div>
-        <p class="card-desc">Use the Pi&rsquo;s local time. Leave quiet hours empty to allow chimes throughout the display window.</p>
+        <p class="card-desc">Use the Pi&rsquo;s local time. Sound plays only during display hours. Clear either sound time to mute the day. Matching times allow sound all day. A later start than end allows sound before the end and after the start on that same day.</p>
         <div id="dayScheduleContainer"></div>
       </section>
     </div>
@@ -253,7 +253,7 @@ function applyScheduleUI(v){
   toggle.checked = v.ignoreSchedule;
   toggle.disabled = false;
   if (v.ignoreSchedule) {
-    el('scheduleDesc').textContent = 'Display hours ignored until switched off. Chime quiet hours still apply.';
+    el('scheduleDesc').textContent = 'Display hours ignored until switched off. Sound hours still apply.';
     return;
   }
   const day = new Date().getDay();
@@ -313,7 +313,7 @@ function renderDaySchedule(data){
   const container = document.getElementById('dayScheduleContainer');
   const fields = [
     ['dispStart', 'Display start'], ['dispEnd', 'Display end'],
-    ['chimeQuietStart', 'Quiet start'], ['chimeQuietEnd', 'Quiet end']
+    ['soundStart', 'Sound start'], ['soundEnd', 'Sound end']
   ];
   const headings = fields.map(([, label]) => `<th scope="col">${label}</th>`).join('');
   const rows = DAYS.map((day, i) => {

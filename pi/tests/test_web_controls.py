@@ -35,7 +35,7 @@ class WebControlsTests(unittest.TestCase):
             request.send_bytes(200, b"ok", "text/plain")
 
     def test_clear_schedule(self):
-        for field in ("dispStart", "dispEnd", "chimeQuietStart", "chimeQuietEnd"):
+        for field in ("dispStart", "dispEnd", "soundStart", "soundEnd"):
             self.assertEqual(SETTING_VALIDATORS[field + "_1"](""), "")
 
     def test_log_cursor(self):

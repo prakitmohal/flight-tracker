@@ -15,8 +15,8 @@ class FlightProtocolTests(unittest.TestCase):
                                          "ORD", "ZRH", 240, None, 4.8, 420)
         self.logo = Image.new("RGB", (34, 34), "red")
 
-    def test_flap_quiet_hours_follow_pi_time_for_live_and_one_off_flights(self):
-        settings = {"chimeQuietStart_1": "10:00", "chimeQuietEnd_1": "12:00"}
+    def test_flap_sound_hours_follow_pi_time_for_live_and_one_off_flights(self):
+        settings = {"soundEnd_1": "10:00", "soundStart_1": "12:00"}
         self.board.session.get = Mock()
         for hour, expected in [(9, True), (10, False), (11, False), (12, True)]:
             allowed = tracker["is_chime_scheduled"](datetime(2026, 12, 28, hour), settings)

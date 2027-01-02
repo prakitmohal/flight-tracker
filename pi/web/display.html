@@ -42,7 +42,7 @@
             <div class="flap-control">
               <div>
                 <label for="flapVolume"><strong>Mechanical volume</strong></label>
-                <p id="flapTestHint" aria-live="polite">Tests play even during quiet hours.</p>
+                <p id="flapTestHint" aria-live="polite">Tests play even outside sound hours.</p>
               </div>
               <div class="setting-row">
                 <div class="slider-wrap">
@@ -55,8 +55,8 @@
               </div>
             </div>
             <div class="flap-control">
-              <div><strong>Chime quiet hours</strong><p id="flapQuietHelp"></p></div>
-              <div class="segmented" role="group" aria-label="Chime quiet hours for mechanical sound" aria-describedby="flapQuietHelp">
+              <div><strong>Sound hours</strong><p id="flapQuietHelp"></p></div>
+              <div class="segmented" role="group" aria-label="Sound hours for mechanical sound" aria-describedby="flapQuietHelp">
                 <button class="btn" id="quietOn" disabled onclick="saveConfig({flapQuiet:1})">Respect</button>
                 <button class="btn" id="quietOff" disabled onclick="saveConfig({flapQuiet:0})">Ignore</button>
               </div>
@@ -240,7 +240,7 @@ function syncFlapTest(){
   button.textContent = flapTesting ? 'Playing...' : '\u25b6 Test mechanical sound';
   document.getElementById('flapTestHint').textContent = !flapTestSupported
     ? 'Update the ESP32 firmware to test the sound.'
-    : !Number(slider.value) ? 'Raise the volume to test the sound.' : 'Tests play even during quiet hours.';
+    : !Number(slider.value) ? 'Raise the volume to test the sound.' : 'Tests play even outside sound hours.';
 }
 async function testFlapSound(){
   if (document.getElementById('flapTest').disabled) return;
@@ -305,7 +305,7 @@ function applyConfig(cfg){
     document.getElementById('flapVolume').value = cfg.flapVolume;
     showFlapVolume(cfg.flapVolume);
     document.getElementById('flapQuietHelp').textContent = cfg.flapQuiet
-      ? 'Clicks are muted during chime quiet hours.'
+      ? 'Clicks are muted outside sound hours.'
       : 'Clicks play whenever the display is active. The chime keeps its own schedule.';
   }
   if (Number.isFinite(cfg.brightness)) syncBrightnessPreview(cfg.brightness);
