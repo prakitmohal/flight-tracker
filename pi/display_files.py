@@ -51,6 +51,8 @@ class DisplayFiles:
                 self.stamps[path] = stamp
                 changed = True
             except (OSError, ValueError, csv.Error) as exc:
+                # A corrected save can share the last valid file's size and timestamp.
+                self.stamps.pop(path, None)
                 print(f"Could not reload {path.name}:", exc)
 
         try:
