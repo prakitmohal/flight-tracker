@@ -119,7 +119,7 @@ The chime plays when the border first activates. A second flight taking over whi
 
 ## Where do the routes come from?
 
-The Pi downloads [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data) when tracking first runs during display hours. It checks for updates on later route lookups after 24 hours. If an update fails it can use the existing copy. Without a first download, airline names and routes may be missing.
+The Pi downloads [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data) when tracking first runs during display hours. It checks for updates on the first route lookup after 24 hours. The first download and subsequent refreshes reload airline names and flight prefixes without restarting Python. If the airline table is missing, empty or malformed, the last usable dictionary stays in memory. If an update fails it can use the existing copy. Without a first download, airline names and routes may be missing.
 
 The tracker matches the callsign to possible legs, checks the aircraft's position against each leg and uses heading to break close ties. If nothing fits, it leaves the route blank. Callsigns get reused and routes change, so treat these as estimates.
 

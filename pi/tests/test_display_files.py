@@ -34,6 +34,34 @@ class DisplayFileTests(unittest.TestCase):
         self.files = DisplayFiles()
         self.files.poll(0)
 
+    def test_daily_vrs_refresh_replaces_airlines_after_pull(self):
+        table = self.root / "airlines.csv"
+        def download():
+            table.write_text("ICAO,Name,IATA\nXYZ,Updated Airline,XY\n")
+
+        with (patch.object(airlines, "AIRLINE_FILE", table),
+              patch.object(airlines, "AIRLINES", {"OLD": ("Old Airline", "OA")}),
+              patch.multiple(routes, _last_pull=0, _routes={}),
+              patch("routes._pull", side_effect=download) as pull,
+              patch("routes._load_airports"), patch("aircraft_icons.refresh_flags")):
+            routes.lookup_route("XYZ123", 0, 0)
+            self.assertEqual(airlines.display_airline("XYZ123"), "Updated Airline")
+            self.assertEqual(airlines.display_flight("XYZ123"), "XY123")
+            self.assertNotIn("OLD", airlines.AIRLINES)
+            routes.lookup_route("XYZ123", 0, 0)
+            pull.assert_called_once()
+
+    def test_bad_vrs_refresh_preserves_previous_dictionary(self):
+        table = self.root / "airlines.csv"
+        old = {"XYZ": ("Previous Airline", "XY")}
+        with (patch.object(airlines, "AIRLINE_FILE", table),
+              patch.object(airlines, "AIRLINES", old)):
+            for data in (None, "ICAO,Name,IATA\n", "ICAO,Name,IATA\nXYZ,New,XX\nBAD,Partial\n"):
+                if data is not None:
+                    table.write_text(data)
+                airlines.reload_airlines()
+                self.assertIs(airlines.AIRLINES, old)
+
     def test_aircraft_name_reload(self):
         self.names.write_text("match,replacement\nBoeing,\n(long wing),\nCessna Aircraft Company,Cessna\n")
         self.assertTrue(self.files.poll(30))

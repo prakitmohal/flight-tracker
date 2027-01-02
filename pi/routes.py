@@ -1,6 +1,7 @@
 import csv, glob, math, os, subprocess, time
 import geopy.distance
 import aircraft_icons
+import airlines
 import identifiers
 from override_files import OVERRIDES, read_rows
 
@@ -85,6 +86,7 @@ def has_callsign(ident):
 def init():
     global _last_pull
     _pull()
+    airlines.reload_airlines()
     identifiers._registration_formats.cache_clear()
     aircraft_icons.refresh_flags()
     aircraft_icons.clear_data_cache()

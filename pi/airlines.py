@@ -5,29 +5,30 @@ from identifiers import is_registration, matches_registration_format, registrati
 from override_files import OVERRIDES, read_rows
 
 
-def _load_airlines(filename=None):
-    if filename is None:
-        filename = (
-            Path(__file__).parent
-            / "standing-data"
-            / "airlines"
-            / "schema-01"
-            / "airlines.csv"
-        )
+AIRLINE_FILE = Path(__file__).parent / "standing-data/airlines/schema-01/airlines.csv"
+AIRLINES = {}
+
+
+def reload_airlines():
+    """Publish the new VRS table only after reading the entire file."""
+    global AIRLINES
     try:
-        csv_file = filename.open(encoding="utf-8-sig", newline="")
-    except FileNotFoundError:
-        return {}
-
-    with csv_file:
-        return {
-            row["ICAO"].strip().upper(): (row["Name"].strip(), row["IATA"].strip())
-            for row in csv.DictReader(csv_file)
-            if row.get("ICAO") and row.get("Name")
+        updated = {
+            row["icao"].upper(): (row["name"], row["iata"])
+            for row in read_rows(AIRLINE_FILE, ("icao", "name", "iata"))
+            if row["icao"] and row["name"]
         }
+        if not updated:
+            raise ValueError("missing or empty airline table")
+    except (OSError, ValueError, csv.Error) as exc:
+        print("Could not load VRS airlines:", exc)
+        return
+    AIRLINES = updated
 
 
-AIRLINES = _load_airlines()
+# The first download may happen later, when tracking starts.
+if AIRLINE_FILE.exists():
+    reload_airlines()
 
 
 def reload_override(filename):
