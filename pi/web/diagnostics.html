@@ -7,6 +7,9 @@
 <link rel="stylesheet" href="/style.css">
 
 <style>
+  #flightLookup { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  #callsign { width: 12em; max-width: 100%; text-align: left; text-transform: uppercase; }
+  #lookupStatus { font-size: .9rem; }
   #followBtn.active-accent,
   #pauseBtn.active-accent {
     background: #38bdf8;
@@ -25,7 +28,7 @@
     <div class="container wide">
       <header class="page-header">
         <h1>Diagnostics</h1>
-        <p>Send a solid color or 32&times;32 image directly to the LED panel. Console log streamed below.</p>
+        <p>Test the LED panel, look up a flight or follow the console log.</p>
       </header>
 
       <div class="pause-banner" id="pauseBanner" hidden>
@@ -68,6 +71,20 @@
         </div>
       </section>
 
+      <section class="card">
+        <div class="card-title"><h2>Flight lookup</h2></div>
+        <p class="card-desc" id="lookupHelp">Enter a callsign from the local ADS-B feed, such as UAL123.
+          During display hours, the panel shows one snapshot for up to 30 seconds without refreshing,
+          then returns to live tracking or stays off if tracking was stopped.
+          Show another flight anytime to restart the timer. A missed lookup keeps the current snapshot.
+          Routes come from local data only. This uses no AeroAPI quota.</p>
+        <form id="flightLookup">
+          <input class="num-input" id="callsign" aria-label="Flight callsign" aria-describedby="lookupHelp"
+                 placeholder="UAL123" maxlength="8" required autocomplete="off" spellcheck="false">
+          <button class="btn btn-primary" id="showFlight" type="submit">Show flight</button>
+          <output id="lookupStatus" aria-live="polite"></output>
+        </form>
+      </section>
       </div>
       <div class="log-toolbar">
         <span class="log-status" id="logStatus">Loading...</span>
@@ -109,9 +126,40 @@ function updatePauseBanner(t){
   return false;
 }
 
+const showFlight = document.getElementById('showFlight');
+const lookupStatus = document.getElementById('lookupStatus');
+let submitting = false;
+let lookupError = '';
+
+document.getElementById('flightLookup').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (showFlight.disabled) return;
+  const callsign = document.getElementById('callsign').value.trim().toUpperCase();
+  submitting = showFlight.disabled = true;
+  lookupError = '';
+  lookupStatus.textContent = 'Looking for ' + callsign + '...';
+  try {
+    const response = await fetch('/tracker/flight', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({callsign})
+    });
+    const result = await response.json();
+    if (!response.ok) lookupError = result.error;
+    lookupStatus.textContent = lookupError || result.message;
+  } catch {
+    lookupError = 'Could not reach the tracker.';
+    lookupStatus.textContent = lookupError;
+  } finally {
+    submitting = showFlight.disabled = false;
+    refresh();
+  }
+});
+
 async function refresh(){
   const {tracker} = await readStatus();
   updatePauseBanner(tracker);
+  if (submitting || !tracker) return;
+  if (tracker.lookup) lookupError = '';
+  lookupStatus.textContent = lookupError || tracker.lookupStatus || '';
 }
 
 async function endProgram(button){

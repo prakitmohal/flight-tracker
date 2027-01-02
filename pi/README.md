@@ -187,13 +187,16 @@ Run these as the same user who installed the service.
 
 Press `Ctrl+C` to exit the live log view. The tracker keeps running.
 
+## Flight lookup
+
+In **Diagnostics**, enter the broadcast callsign (for example, `UAL123`) above the log and choose **Show flight**. The tracker reads the local feed once, uses only local routes and holds the snapshot for up to 30 seconds or until display hours end. You can request another flight at any time. A match starts a new 30-second timer. A miss leaves the current snapshot and timer unchanged. Live tracking then resumes if it was active. If tracking was stopped, the panel turns off again. Resume tracking first if a color or image test has paused it.
+
 ## Command-line options
 
 Run from the `pi` directory with the regular tracker stopped to avoid competing for the display or port 8090.
 
 | Command | Purpose |
 | --- | --- |
-| `python3 flight-tracker.py --flight UAL123` | Show a current callsign from the local feed once during scheduled hours. Uses local routes and waits up to 30 seconds before exiting. |
 | `python3 flight-tracker.py --blank` | Clear the display and exit. Only the matrix address is needed. |
 | `python3 web_server.py` | Serve the web interface without the tracking loop. |
 

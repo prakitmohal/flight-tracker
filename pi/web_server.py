@@ -1,4 +1,5 @@
 import argparse
+import re
 import connections
 import aeroapi
 from collections import deque
@@ -294,6 +295,27 @@ class TrackerState:
         self._reason = None
         self._resume_pending = False
 
+        self._lookup = None
+        self._lookup_status = ""
+
+    def request_lookup(self, callsign):
+        with self._lock:
+            self._lookup = callsign
+            self._lookup_status = f"Looking for {callsign}..."
+        self.wake()
+
+    def take_lookup(self):
+        """Consume the most recent request, leaving the slot open for another."""
+        with self._lock:
+            callsign, self._lookup = self._lookup, None
+            return callsign
+
+    def lookup_status(self, message):
+        with self._lock:
+            if not self._lookup:
+                self._lookup_status = message
+        print(message, flush=True)
+
     def is_paused(self):
         with self._lock:
             return self._paused
@@ -302,6 +324,7 @@ class TrackerState:
         with self._lock:
             data = {"paused": self._paused, "reason": self._reason,
                     "feederError": self._feeder_error,
+                    "lookup": self._lookup, "lookupStatus": self._lookup_status,
                     "preview": self._preview_version if self._preview is not None else None,
                     "scrollSpeed": self.scroll_speed, "border": self._border}
             if known_marquee is not None:
@@ -650,6 +673,24 @@ def make_handler(base_url, tracker_state=None, tracker_settings=None, verbose=Fa
                     self.send_json(400, {"error": "Connection failed. Check the saved settings and device."})
                     return
                 self.send_json(200, {"message": message})
+                return
+            if path == "/tracker/flight":
+                body = self.read_body()
+                if body is None:
+                    return
+                try:
+                    data = json.loads(body)
+                    value = data.get("callsign") if isinstance(data, dict) else None
+                    ident = value.strip() if isinstance(value, str) else ""
+                except ValueError:
+                    ident = ""
+                if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]{0,7}", ident):
+                    self.send_json(400, {"error": "Enter a callsign of up to 8 letters, digits or hyphens."})
+                elif tracker_state is None or not connections.ready(settings.get()):
+                    self.send_json(409, {"error": "Run the tracker and configure the feeder and matrix first."})
+                else:
+                    tracker_state.request_lookup(ident.upper())
+                    self.send_json(202, {"message": f"Looking for {ident.upper()}..."})
                 return
             if path in ("/tracker/start", "/tracker/resume"):
                 try:
