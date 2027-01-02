@@ -162,7 +162,24 @@ sudo loginctl enable-linger "$USER"
 systemctl --user status flight-tracker.service
 ```
 
-Lingering lets your user services run without an interactive login. The unit restarts on failure. After an intentional shutdown, run `systemctl --user start flight-tracker.service`. To disable the service, use `systemctl --user disable --now flight-tracker.service`.
+Lingering lets your user services run without an interactive login. The tracker restarts automatically after a failure. An intentional stop leaves it stopped until you start it again or it starts at boot.
+
+### Common service commands
+
+Run these as the same user who installed the service.
+
+| Action | Command |
+| --- | --- |
+| Start now | `systemctl --user start flight-tracker.service` |
+| Stop now | `systemctl --user stop flight-tracker.service` |
+| Restart after an update | `systemctl --user restart flight-tracker.service` |
+| Check status | `systemctl --user status flight-tracker.service` |
+| Disable startup at boot and leave the running tracker alone | `systemctl --user disable flight-tracker.service` |
+| Stop now and disable startup at boot | `systemctl --user disable --now flight-tracker.service` |
+| Start now and enable startup at boot | `systemctl --user enable --now flight-tracker.service` |
+| Follow live logs | `journalctl --user -u flight-tracker.service -f` |
+
+Press `Ctrl+C` to exit the live log view. The tracker keeps running.
 
 ## Command-line options
 
