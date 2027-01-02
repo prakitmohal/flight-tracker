@@ -1,7 +1,7 @@
 import csv
 from pathlib import Path
 
-from identifiers import is_registration, registration_key
+from identifiers import is_registration, matches_registration_format, registration_key
 from override_files import OVERRIDES, read_rows
 
 
@@ -101,6 +101,18 @@ CALLSIGN_AIRLINES = {
 }
 
 
+def _ambiguous_callsign(callsign, registration):
+    # Only suppress prefix guesses. A known full callsign takes priority.
+    import routes
+
+    ident = callsign.strip().upper()
+    key = registration_key(ident)
+    return (bool(registration_key(registration)) and key.isalpha()
+            and ident not in FLIGHT_OVERRIDES
+            and matches_registration_format(key)
+            and not routes.has_callsign(ident))
+
+
 def display_airline(callsign, owner=None, registration=None):
     """Return a known airline, using the owner only when the callsign is unknown."""
     prefix = callsign[:3].upper()
@@ -113,6 +125,8 @@ def display_airline(callsign, owner=None, registration=None):
     partner = _partner_airline(callsign, registration)
     if partner:
         return partner[0]
+    if _ambiguous_callsign(callsign, registration):
+        return ""
     airline = CALLSIGN_AIRLINES.get(prefix)
     if airline:
         return airline[0]
@@ -134,6 +148,8 @@ def logo_code(callsign, registration=None):
     partner = _partner_airline(callsign, registration)
     if partner:
         return partner[2]
+    if _ambiguous_callsign(callsign, registration):
+        return ""
     airline = CALLSIGN_AIRLINES.get(prefix)
     return airline[2] if airline and airline[2] else prefix
 

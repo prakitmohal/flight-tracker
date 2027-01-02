@@ -1,6 +1,7 @@
 import csv, glob, math, os, subprocess, time
 import geopy.distance
 import aircraft_icons
+import identifiers
 from override_files import OVERRIDES, read_rows
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "standing-data")
@@ -76,9 +77,15 @@ def _load_airline(code):
     _routes[code] = table
     return table
 
+def has_callsign(ident):
+    """Check the full flight ID without requiring a position match."""
+    return len(ident) > 3 and ident[:3].isalpha() and ident in _load_airline(ident[:3])
+
+
 def init():
     global _last_pull
     _pull()
+    identifiers._registration_formats.cache_clear()
     aircraft_icons.refresh_flags()
     aircraft_icons.clear_data_cache()
     _last_pull = time.time()

@@ -5,6 +5,9 @@ from unittest.mock import Mock, patch
 
 import aeroapi
 import airlines
+import renderer
+import routes
+from io import StringIO
 import web_server
 from tests.test_rendering import tracker
 
@@ -15,6 +18,44 @@ ENTRY = dict(hex="c01442", flight="CFHRL   ", r="C-FHRL", t="CL60",
 
 
 class RegistrationTests(unittest.TestCase):
+    def setUp(self):
+        from identifiers import _registration_formats
+
+        data = "DecodeNoHyphenRegex\nC(?<code>[A-Z]{4})\nG(?<code>[A-Z]{4})\n"
+        _registration_formats.cache_clear()
+        self.addCleanup(_registration_formats.cache_clear)
+        with patch("identifiers.Path.open", return_value=StringIO(data)):
+            _registration_formats()
+
+    @patch("routes.has_callsign", return_value=False)
+    def test_conflicting_tail_suppresses_branding_only(self, known):
+        message = tracker["Message"]("CGGMH", 3000, "Cirrus Design Corp", "SR22",
+                                     "", "", 90, "N1004A", 2, 120, None, "SR22", "A00799")
+        with patch.dict(airlines.AIRLINES, CGG=("Walmart Aviation", "")):
+            fields = renderer.display_signature(message)[0]
+            self.assertEqual(fields["flight"], "CGGMH")
+            self.assertEqual(fields["airline"], "")
+            with patch("aircraft_icons.fallback") as fallback:
+                self.assertIs(renderer.load_logo(message), fallback.return_value)
+                fallback.assert_called_once_with("SR22", "A00799")
+        for ident in ("C-FABC", " cigmh ", "G-ABCD"):
+            self.assertEqual(airlines.display_airline(ident, "Owner", "N1004A"), "")
+            self.assertEqual(airlines.logo_code(ident, "N1004A"), "")
+
+    def test_similar_airline_callsigns_keep_branding(self):
+        with patch.dict(airlines.AIRLINES, CGG=("Walmart Aviation", "")):
+            with patch.dict(routes._routes, CGG={"CGGAB": ["AAA-BBB"]}):
+                self.assertEqual(airlines.display_airline("CGGAB", "Owner", "N1004A"),
+                                 "Walmart Aviation")
+                self.assertEqual(airlines.logo_code("CGGAB", "N1004A"), "CGG")
+            for ident in ("CGG12", "CGG1A", "CGGA1", "CGG1234"):
+                self.assertEqual(airlines.display_airline(ident, "Owner", "N1004A"),
+                                 "Walmart Aviation")
+                self.assertEqual(airlines.logo_code(ident, "N1004A"), "CGG")
+            with patch.dict(airlines.FLIGHT_OVERRIDES, CGGMH="Custom"):
+                self.assertEqual(airlines.display_flight("CGGMH", "N1004A"), "Custom")
+                self.assertEqual(airlines.logo_code("CGGMH", "N1004A"), "CGG")
+
     def test_feeder_to_board(self):
         track = tracker["track"]
         settings = Mock()
