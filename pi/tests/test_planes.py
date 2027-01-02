@@ -12,6 +12,26 @@ AIRCRAFT = dict(flight="UAL123 ", lat=0, lon=0.0255, alt_baro=3000)
 
 
 class PlaneTests(unittest.TestCase):
+    def test_live_callsign_dropout_preserves_flight_identity(self):
+        cache = {}
+        def read(now, **values):
+            entry = dict(AIRCRAFT, hex="ad675d", r="N963AT", type="adsb_icao")
+            del entry["flight"]
+            entry.update(values)
+            plane, = parse_planes({"now": now, "aircraft": [entry]}, (0, 0), live_cache=cache)
+            return plane
+
+        first = read(100, flight="DAL1345 ")
+        for plane in (read(102), read(104, flight="  "), read(106, flight=None, r=None)):
+            self.assertEqual(tracker["flight_key"](plane), tracker["flight_key"](first))
+            self.assertFalse(plane.has_callsign)
+        self.assertEqual(read(108, hex="a00001").flightNum, "N963AT")
+        self.assertEqual(read(110, flight="DAL123").flightNum, "DAL123")
+        self.assertEqual(read(112).flightNum, "DAL123")
+        self.assertEqual(read(171).flightNum, "N963AT")
+        read(172, flight="DAL123")
+        self.assertEqual(read(173, r="N100AA").flightNum, "N100AA")
+
     def test_live_adsb_ranking_and_cached_fields(self):
         cache = {}
         near = dict(AIRCRAFT, type="adsb_icao", hex="AbC123", seen=2)

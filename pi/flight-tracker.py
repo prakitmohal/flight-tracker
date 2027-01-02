@@ -303,6 +303,20 @@ def parse_planes(data, my_coords, callsign=None, *, rejected=None, live_cache=No
                 row = live_cache.setdefault(address, {})
                 row["last_seen"] = now - age
 
+            # A missing flight field is not a new flight. Never cache the
+            # registration/hex fallback as a broadcast callsign.
+            if has_callsign:
+                row["callsign"] = flight_num
+                row["registration"] = registration
+            elif "callsign" in row:
+                previous_reg = row["registration"]
+                if registration and previous_reg and not is_registration(registration, previous_reg):
+                    del row["callsign"]
+                else:
+                    flight_num = row["callsign"]
+                    registration = registration or previous_reg
+                    row["registration"] = registration
+
             # tar1090 keeps the last position and altitude while messages continue.
             if lat is None and lon is None and "position" in row:
                 lat, lon, position_time = row["position"]

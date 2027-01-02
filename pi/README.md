@@ -107,7 +107,7 @@ Clearing either display time or setting both display times equal disables that d
 
 ## Which plane wins?
 
-Live tracking selects the nearest ADS-B aircraft by spherical distance from the receiver, matching tar1090's default distance sort. Mode S, MLAT, ADS-R and TIS-B rows are excluded. Personal browser filters and sorting do not affect the board. The tracker keeps the last position and altitude per hex address while messages continue, and drops the aircraft after 59 seconds without a message. A missing altitude stays blank if no value is available. The registration or hex address stands in for a missing callsign. Turn off **Show All Flights** to leave the board blank until something enters the alert radius.
+Live tracking selects the nearest ADS-B aircraft by spherical distance from the receiver, matching tar1090's default distance sort. Mode S, MLAT, ADS-R and TIS-B rows are excluded. Personal browser filters and sorting do not affect the board. The tracker keeps the last broadcast callsign, position and altitude per hex address while messages continue, and drops the aircraft after 59 seconds without a message. A missing altitude stays blank if no value is available. A new broadcast callsign takes effect immediately. The registration or hex address stands in only when no callsign is available for that aircraft. Turn off **Show All Flights** to leave the board blank until something enters the alert radius.
 
 | Closest aircraft | Border | Chime |
 | --- | --- | --- |
